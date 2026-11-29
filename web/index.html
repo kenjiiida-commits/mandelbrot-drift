@@ -2732,6 +2732,7 @@ const ui=document.querySelectorAll('.ui'); let hideTimer, menuOpen=false;
 function showUI(){ ui.forEach(e=>e.classList.remove('hidden')); clearTimeout(hideTimer);
   hideTimer=setTimeout(()=>{ if(!menuOpen) ui.forEach(e=>e.classList.add('hidden')); },4000); }
 function updateButtons(){
+  $('bRec').textContent = REC.on ? '■ 録画を止める' : '● 録画';
   $('bMenu').textContent = S.autoCycle ? '模様（おまかせ）' : '模様';
   $('bPlay').textContent = !S.auto ? '自動再開' : (S.playing ? '一時停止' : '再生');
   $('bHold').style.display = hasVariants() ? '' : 'none';
@@ -2808,8 +2809,17 @@ function recStart(){
   $('recBadge').style.display='flex';
   try{ if(navigator.wakeLock) navigator.wakeLock.request('screen').then(l=>wakeLock=l).catch(()=>{}); }catch(e){}   // 録画中は画面を消さない
   REC.timer=setTimeout(recStop, RECOPT.sec*1000+150);
+  updateButtons();
 }
-function recStop(){ clearTimeout(REC.timer); if(REC.rec && REC.rec.state!=='inactive') REC.rec.stop(); }
+function recStop(){
+  if(!REC.on || REC.saving) return;
+  clearTimeout(REC.timer);
+  $('recTime').textContent='保存しています…'; $('recStop').style.display='none';
+  const r=REC.rec;
+  try{ if(r && r.state!=='inactive'){ if(r.requestData) r.requestData(); r.stop(); } }catch(e){}
+  // ブラウザによっては「止まった」合図が来ないことがあるので、少し待っても来なければこちらで保存する
+  setTimeout(()=>{ if(REC.on && !REC.saving) recSave(); }, 3000);
+}
 function recRestore(){
   REC.on=false; $('recBadge').style.display='none';
   try{ if(wakeLock){ wakeLock.release(); wakeLock=null; } }catch(e){}
@@ -2817,6 +2827,7 @@ function recRestore(){
   resize(); sinceAdj=0;
 }
 function recSave(){
+  if(REC.saving || !REC.on) return; REC.saving=true;
   const blob=new Blob(REC.chunks,{type:REC.ext==='mp4'?'video/mp4':'video/webm'}); REC.chunks=[];
   recRestore();
   const t=new Date();
@@ -2824,6 +2835,7 @@ function recSave(){
   const url=URL.createObjectURL(blob), a=document.createElement('a');
   a.href=url; a.download=name; document.body.appendChild(a); a.click(); a.remove();
   setTimeout(()=>URL.revokeObjectURL(url),60000);
+  REC.saving=false; $('recStop').style.display=''; updateButtons();
   toast(`動画を保存しました<br><b>${name}</b><br>（ダウンロード フォルダ・${(blob.size/1048576).toFixed(1)}MB）`
     +(REC.shorts?'<br>YouTube Studio の「アップロード」から、ショートとして投稿できます。':''), 9000);
 }
@@ -2837,9 +2849,10 @@ function openRec(){ if(REC.on) return; closeMenu(); syncChips(); $('rec').classL
 function closeRec(){ $('rec').classList.remove('open'); menuOpen=false; }
 $('rec').addEventListener('pointerdown',e=>e.stopPropagation());
 $('recBadge').addEventListener('pointerdown',e=>e.stopPropagation());
-on($('bRec'), ()=> $('rec').classList.contains('open') ? closeRec() : openRec());
+on($('bRec'), ()=> REC.on ? recStop() : ($('rec').classList.contains('open') ? closeRec() : openRec()));
 on($('recGo'), recStart);
 on($('recStop'), recStop);
+addEventListener('keydown',e=>{ if(e.key==='Escape' && REC.on) recStop(); });
 on($('bMenu'), ()=> menuOpen ? closeMenu() : openMenu());
 on($('bSound'), ()=>{ Sound.toggle(scapeFor(S.pattern)); $('bSound').textContent = Sound.on ? '音：オン' : '音：オフ'; });
 on($('bHold'), ()=>{ S.kHold=!S.kHold; });
