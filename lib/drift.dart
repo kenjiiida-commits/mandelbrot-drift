@@ -39,6 +39,7 @@ const List<PatternInfo> patternList = [
   PatternInfo('ワープ航行', 13),
   PatternInfo('没入の旅', 14),
   PatternInfo('極彩色の渦', 15),
+  PatternInfo('やすらぎの景色', 16),
 ];
 
 // ───────────── マンデルブロ集合の行き先（名所）と配色 ─────────────
@@ -272,6 +273,17 @@ class Drift extends ChangeNotifier {
     '極彩色の洪水',
     '静かな大渦',
   ];
+  static const List<String> calmNames = ['たき火と火の粉', '深海の発光生物', '雨の窓と街の灯り', 'オーロラ', '雲海と夜明け', '溶岩ランプ'];
+  static const List<String> _calmDescs = [
+    '揺れる炎と、ふわりと舞い上がる火の粉',
+    '暗い海の底を、光るクラゲがゆっくり漂う',
+    'ガラスを伝う雨粒の向こうに、にじむ街の灯り',
+    '湖の上の夜空に、光のカーテンがたなびく',
+    '雲の上で、空の色が夜から朝へ移り変わる（約10分でひと回り）',
+    'あたたかい色のかたまりが、ゆっくり浮かんでは沈む',
+  ];
+  static const List<int> _calmScapes = [4, 2, 5, 0, 1, 0];
+
   static const List<String> _psyDescs = [
     '赤と青緑が、ぶつかり合いながら渦を巻く',
     '青と橙が、流れの中で入れ替わる',
@@ -322,22 +334,27 @@ class Drift extends ChangeNotifier {
 
   /// 種類を持つ模様（万華鏡・宝石の城・没入の旅・極彩色の渦）の、種類の名前の一覧
   static List<String> namesFor(int pat) =>
-      pat == 16 ? castleNames : (pat == 22 ? journeyNames : (pat == 23 ? psyNames : kNames));
-  bool get hasVariants => pattern == 11 || pattern == 16 || pattern == 22 || pattern == 23;
+      pat == 16 ? castleNames : (pat == 22 ? journeyNames : (pat == 23 ? psyNames : (pat == 24 ? calmNames : kNames)));
+  bool get hasVariants => pattern == 11 || pattern == 16 || pattern == 22 || pattern == 23 || pattern == 24;
 
-  final Map<int, int> _vStart = {11: 0, 16: 0, 22: 0, 23: 0};
+  /// 種類が切り替わるまでの秒数（やすらぎの景色はゆっくり）
+  double get _vPeriod => pattern == 24 ? 90.0 : 30.0;
+
+  final Map<int, int> _vStart = {11: 0, 16: 0, 22: 0, 23: 0, 24: 0};
   int _vNext = -1;
   double _kTime = 0; // 種類を切り替えるための時計（「ずっと見る」の間は止まる）
   bool kHold = false; // 同じ種類をずっと見る
   int get variant =>
-      hasVariants ? ((_vStart[pattern] ?? 0) + (_kTime / 30).floor()) % namesFor(pattern).length : 0;
+      hasVariants ? ((_vStart[pattern] ?? 0) + (_kTime / _vPeriod).floor()) % namesFor(pattern).length : 0;
   int get kaleidoVar => variant;
   double get kaleidoSegs => pattern == 11 ? _kSegs[variant].toDouble() : 6.0;
   double get kaleidoDim {
     final fadeIn = math.min(1.0, ptime / 5);
     if (kHold) return fadeIn;
-    final fr = _kTime / 30 - (_kTime / 30).floor();
-    return math.min(fadeIn, math.min(1.0, math.min(fr * 6, (1 - fr) * 6) + (_kTime < 5 ? 1.0 : 0.0)));
+    final per = _vPeriod;
+    final fr = _kTime / per - (_kTime / per).floor();
+    final k = per / 5; // 切り替えの前後5秒で暗く・明るくする
+    return math.min(fadeIn, math.min(1.0, math.min(fr * k, (1 - fr) * k) + (_kTime < 5 ? 1.0 : 0.0)));
   }
 
   void toggleHold() => kHold = !kHold;
@@ -372,8 +389,10 @@ class Drift extends ChangeNotifier {
 
   void toggleTilt() => tiltOn = !tiltOn;
 
-  /// 模様に合う環境音（0=静かな和音 1=風 2=洞窟 3=ワープ）
-  int get scape => pattern == 22
+  /// 模様に合う環境音（0=静かな和音 1=風 2=洞窟 3=ワープ 4=たき火 5=雨）
+  int get scape => pattern == 24
+      ? _calmScapes[variant]
+      : pattern == 22
       ? _journeyScapes[variant]
       : (pattern == 19 ? 2 : (pattern == 20 ? 1 : (pattern == 21 ? 3 : 0)));
 
@@ -431,7 +450,7 @@ class Drift extends ChangeNotifier {
       logS = math.log(kWide);
       _newSeg(true);
     }
-    if (i == 11 || i == 16 || i == 22 || i == 23) {
+    if (i == 11 || i == 16 || i == 22 || i == 23 || i == 24) {
       _kTime = 0;
       if (_vNext >= 0) {
         _vStart[i] = _vNext;
@@ -493,7 +512,7 @@ class Drift extends ChangeNotifier {
     lookY += (ty - lookY) * f;
     if (autoCycle && _pending < 0 && !(hasVariants && kHold)) {
       _cycleTime += dt;
-      if (_cycleTime > (pattern == 0 ? 56 : (pattern == 11 ? 150 : (pattern == 16 ? 120 : (pattern == 22 || pattern == 23 ? 150 : 45))))) {
+      if (_cycleTime > (pattern == 0 ? 56 : (pattern == 11 ? 150 : (pattern == 16 ? 120 : (pattern == 22 || pattern == 23 ? 150 : (pattern == 24 ? 540 : 45)))))) {
         requestPattern((pattern + 1) % patternList.length);
       }
     }
@@ -588,6 +607,7 @@ class Drift extends ChangeNotifier {
     if (pattern == 16) return variant == 0 ? '宝石の城' : '宝石の城：${castleNames[variant]}';
     if (pattern == 22) return '没入の旅：${journeyNames[variant]}';
     if (pattern == 23) return '極彩色の渦：${psyNames[variant]}';
+    if (pattern == 24) return 'やすらぎの景色：${calmNames[variant]}';
     return info.name;
   }
 
@@ -615,6 +635,8 @@ class Drift extends ChangeNotifier {
         return '薄い膜に光が干渉して、虹色が流れる';
       case 23:
         return '${_psyDescs[variant]}（${variant + 1}/${psyNames.length}）${kHold ? '・ずっと表示中' : ''}';
+      case 24:
+        return '${_calmDescs[variant]}（${variant + 1}/${calmNames.length}）${kHold ? '・ずっと表示中' : ''}';
       case 22:
         return '${_journeyDescs[variant]}（${variant + 1}/${journeyNames.length}）${kHold ? '・ずっと表示中' : ''}';
       case 19:

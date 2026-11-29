@@ -6,8 +6,8 @@ import 'dart:typed_data';
 import 'package:audioplayers/audioplayers.dart';
 import 'package:flutter/foundation.dart';
 
-/// 音の種類：0=静かな和音 1=風 2=洞窟 3=ワープ
-const int scapePad = 0, scapeWind = 1, scapeCave = 2, scapeWarp = 3;
+/// 音の種類：0=静かな和音 1=風 2=洞窟 3=ワープ 4=たき火 5=雨
+const int scapePad = 0, scapeWind = 1, scapeCave = 2, scapeWarp = 3, scapeFire = 4, scapeRain = 5;
 
 const int _sr = 22050; // 1秒あたりの音の数
 const double _len = 24.0; // 24秒でひと回りする
@@ -152,15 +152,87 @@ Float64List _warp() {
   return x;
 }
 
+Float64List _make(int kind) {
+  switch (kind) {
+    case scapeWind:
+      return _wind();
+    case scapeCave:
+      return _cave();
+    case scapeWarp:
+      return _warp();
+    case scapeFire:
+      return _fire();
+    case scapeRain:
+      return _rain();
+    default:
+      return _pad();
+  }
+}
+
+/// たき火：低い炎のゴーという音に、パチパチとはぜる音をばらばらに重ねる
+Float64List _fire() {
+  final x = _noiseLoop(21, (t) => 240 + 90 * math.sin(2 * math.pi * 3 * t / _len));
+  _normalize(x, 0.22);
+  final rnd = _Rng(29);
+  final grit = _Rng(31);
+  for (var k = 0; k < 420; k++) {
+    final st = (rnd.next() * _n).floor();
+    final burst = rnd.next() < 0.25 ? 3 + (rnd.next() * 4).floor() : 1; // ときどき連続してはぜる
+    for (var b = 0; b < burst; b++) {
+      final off = st + (rnd.next() * 0.12 * _sr).round();
+      final r = rnd.next();
+      final amp = 0.05 + 0.7 * r * r * r;
+      final decay = 120 + 400 * rnd.next();
+      final len = (_sr * 0.05).round();
+      final thump = amp > 0.4 ? _q(120 + 80 * rnd.next()) : 0.0;
+      for (var j = 0; j < len; j++) {
+        final tt = j / _sr;
+        var v = (grit.next() * 2 - 1) * math.exp(-tt * decay) * amp;
+        if (thump > 0) v += math.sin(2 * math.pi * thump * tt) * math.exp(-tt * 60) * amp * 0.5;
+        x[(off + j) % _n] += v;
+      }
+    }
+  }
+  // 大きなはぜ音をやわらげる
+  _normalize(x, 1);
+  for (var i = 0; i < _n; i++) {
+    final e = math.exp(2 * x[i] * 3);
+    x[i] = (e - 1) / (e + 1);
+  }
+  _normalize(x, 0.6);
+  return x;
+}
+
+/// 雨：さあっという雨音に、窓に当たる小さな粒の音を重ねる
+Float64List _rain() {
+  final hiss = _noiseLoop(41, (t) => 2600 + 500 * math.sin(2 * math.pi * 2 * t / _len));
+  _normalize(hiss, 0.45);
+  final low = _noiseLoop(43, (t) => 380.0);
+  _normalize(low, 0.25);
+  final x = Float64List(_n);
+  for (var i = 0; i < _n; i++) {
+    final t = i / _sr;
+    final swell = 0.8 + 0.2 * math.sin(2 * math.pi * 3 * t / _len) * math.sin(2 * math.pi * t / _len + 1.1);
+    x[i] = (hiss[i] + low[i]) * swell;
+  }
+  final rnd = _Rng(47);
+  final len = (_sr * 0.03).round();
+  for (var k = 0; k < 1600; k++) {
+    final st = (rnd.next() * _n).floor();
+    final f = 1800 + 3500 * rnd.next();
+    final amp = 0.03 + 0.12 * rnd.next() * rnd.next();
+    for (var j = 0; j < len; j++) {
+      final tt = j / _sr;
+      x[(st + j) % _n] += math.sin(2 * math.pi * f * tt) * math.exp(-tt * 160) * amp;
+    }
+  }
+  _normalize(x, 0.6);
+  return x;
+}
+
 /// 音を作ってWAV形式のデータにする（別の処理の流れで計算するため、トップレベルの関数にしている）
 Uint8List makeScapeWav(int kind) {
-  final x = kind == scapeWind
-      ? _wind()
-      : kind == scapeCave
-          ? _cave()
-          : kind == scapeWarp
-              ? _warp()
-              : _pad();
+  final x = _make(kind);
   final d = ByteData(44 + x.length * 2);
   void tag(int o, String s) {
     for (var i = 0; i < 4; i++) {
@@ -275,13 +347,7 @@ class SoundEngine {
 Uint8List makeScapePcm(List<Object> args) {
   final kind = args[0] as int;
   final seconds = (args[1] as num).toDouble();
-  final x = kind == scapeWind
-      ? _wind()
-      : kind == scapeCave
-          ? _cave()
-          : kind == scapeWarp
-              ? _warp()
-              : _pad();
+  final x = _make(kind);
   const outRate = 44100;
   final n = (seconds * outRate).round();
   final d = ByteData(n * 2);

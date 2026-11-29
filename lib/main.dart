@@ -165,14 +165,16 @@ class _DriftPageState extends State<DriftPage> with SingleTickerProviderStateMix
                             ? '宝石の城（${Drift.castleNames.length}種類を順番に）'
                             : (i == 22
                                 ? '没入の旅（${Drift.journeyNames.length}種類を順番に）'
-                                : (i == 23 ? '極彩色の渦（${Drift.psyNames.length}種類を順番に）' : patternList[i].name)))),
+                                : (i == 23
+                                    ? '極彩色の渦（${Drift.psyNames.length}種類を順番に）'
+                                    : (i == 24 ? 'やすらぎの景色（${Drift.calmNames.length}種類を順番に）' : patternList[i].name))))),
                     trailing: i == drift.pattern ? const Icon(Icons.check) : null,
                     onTap: () {
                       drift.requestPattern(i);
                       Navigator.pop(ctx);
                     },
                   ),
-                  if (i == 11 || i == 16 || i == 22 || i == 23)
+                  if (i == 11 || i == 16 || i == 22 || i == 23 || i == 24)
                     for (var v = 0; v < Drift.namesFor(i).length; v++)
                       ListTile(
                         dense: true,
@@ -539,7 +541,7 @@ class FractalPainter extends CustomPainter {
       f(kJuliaR * math.sin(drift.jAngle));
     }
     f(drift.scale);
-    f(drift.pattern >= 19 && drift.pattern <= 22 ? 0.0 : drift.rot); // 3Dの景色は画面を回さない
+    f((drift.pattern >= 19 && drift.pattern <= 22) || drift.pattern == 24 ? 0.0 : drift.rot); // 3Dの景色は画面を回さない
     f(drift.shift);
     f(drift.iterations);
     f(drift.shaderMode.toDouble());

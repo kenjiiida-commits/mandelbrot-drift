@@ -1395,6 +1395,327 @@ vec3 crystal(vec2 p, float mode) {
   return col;
 }
 
+// ═══════ やすらぎの景色 6種類（uVar：0=たき火 1=深海 2=雨の窓 3=オーロラ 4=雲海 5=溶岩ランプ） ═══════
+// どれも「ゆっくり・止まらない・同じことは二度と起きない」ように、ゆらぎを重ねて作る
+
+float sat01(float x) { return clamp(x, 0.0, 1.0); }
+
+// ── たき火と火の粉 ──
+vec3 fireRamp(float t) {
+  t = sat01(t);
+  return vec3(1.6 * t, 1.25 * t * t, 0.9 * t * t * t * t);
+}
+
+float boxD(vec2 p, vec2 b) {
+  vec2 d = abs(p) - b;
+  return length(max(d, 0.0)) + min(max(d.x, d.y), 0.0);
+}
+
+vec3 campfire(vec2 p) {
+  float t = uTime;
+  vec2 q = p - vec2(0.0, -0.5);
+  // 夜の背景：上は深い藍色、火の近くは赤く照らされる
+  vec3 col = mix(vec3(0.010, 0.012, 0.030), vec3(0.03, 0.025, 0.06), sat01(p.y * 0.5 + 0.5));
+  float flick = 0.85 + 0.1 * sin(t * 7.3) + 0.06 * sin(t * 13.1 + 1.0) + 0.08 * (vnoise(vec2(t * 3.0, 1.7)) - 0.5);
+  col += vec3(0.55, 0.18, 0.04) * exp(-length(q * vec2(0.8, 1.1)) * 2.2) * 0.55 * flick;
+  // 星
+  vec2 sc = floor(p * 40.0);
+  float sh = hash2(sc).x;
+  float sdot = smoothstep(0.12, 0.0, length(fract(p * 40.0) - 0.5));
+  float star = step(0.985, sh) * sdot * smoothstep(0.1, 0.6, p.y) * (0.5 + 0.5 * sin(t * (1.0 + 2.0 * hash2(sc + 3.1).y) + sh * 40.0));
+  col += vec3(0.7, 0.75, 0.9) * star * 0.6;
+  // 地面
+  float ground = smoothstep(-0.56, -0.6, p.y + 0.02 * sin(p.x * 3.0));
+  col = mix(col, vec3(0.02, 0.012, 0.01) + vec3(0.35, 0.10, 0.02) * exp(-length(q * vec2(1.0, 3.0)) * 3.0) * flick, ground);
+
+  // 炎：しずく形を、上へ流れるゆらぎで揺らす
+  float h = q.y + 0.04;
+  float wob = fbm(vec2(q.x * 3.5, h * 2.5 - t * 1.6)) - 0.5;
+  float wob2 = fbm(vec2(q.x * 7.0 + 3.0, h * 5.0 - t * 3.1)) - 0.5;
+  float x = q.x + wob * 0.45 * max(h, 0.0) + wob2 * 0.06;
+  float width = 0.26 * sqrt(sat01(1.0 - h / (0.75 + 0.12 * flick))) * smoothstep(-0.10, 0.02, h);
+  float body = sat01(1.0 - abs(x) / max(width, 1e-3)) * smoothstep(0.0, 0.02, width);
+  float tex = fbm(vec2(q.x * 6.0, h * 4.0 - t * 2.8));
+  float fl = pow(body, 1.2) * (0.55 + 0.9 * tex) * (1.15 - 0.7 * sat01(h));
+  // 炎の先から離れていく小さな炎
+  float tongue = smoothstep(0.62, 0.95, tex + 0.35 * (1.0 - abs(x) * 3.0)) * smoothstep(0.1, 0.5, h) * smoothstep(1.1, 0.6, h);
+  fl = max(fl, tongue * 0.7);
+  col += fireRamp(fl * 1.15 * flick) * (1.0 - ground * 0.3);
+
+  // 薪：交差する2本の丸太と、赤く光るおき火
+  vec2 l1 = rot2(q - vec2(0.0, -0.07), 0.32);
+  vec2 l2 = rot2(q - vec2(0.0, -0.07), -0.32);
+  float d1 = boxD(l1, vec2(0.30, 0.035)) - 0.015;
+  float d2 = boxD(l2, vec2(0.30, 0.035)) - 0.015;
+  float logs = smoothstep(0.006, -0.004, min(d1, d2));
+  float ember = vnoise(q * 28.0 + vec2(0.0, t * 0.4)) * vnoise(q * 9.0 - t * 0.3);
+  vec3 logCol = vec3(0.05, 0.025, 0.015) + vec3(1.3, 0.35, 0.05) * smoothstep(0.25, 0.55, ember) * flick * smoothstep(0.18, 0.0, abs(q.x));
+  col = mix(col, logCol + fireRamp(fl * 0.6) * 0.5, logs);
+
+  // 火の粉：ばらばらの時間に生まれ、揺れながら上って消える
+  for (int i = 0; i < 28; i++) {
+    float fi = float(i);
+    float period = 2.5 + 3.0 * hash(fi * 3.1);
+    float ph = t / period + hash(fi * 7.7);
+    float cyc = floor(ph);
+    float life = fract(ph);
+    vec2 r = hash2(vec2(fi, cyc) + 0.37);
+    vec2 sp = vec2((r.x - 0.5) * 0.3, -0.45);
+    sp.y += life * (0.9 + 0.7 * r.y);
+    sp.x += (r.y - 0.5) * 0.5 * life + 0.06 * sin(t * (1.5 + r.x * 2.0) + fi) * life;
+    float s = 0.004 + 0.004 * r.y;
+    float b = (1.0 - life) * smoothstep(0.0, 0.08, life);
+    vec2 dd = p - sp;
+    col += vec3(1.0, 0.55, 0.15) * b * exp(-dot(dd, dd) / (s * s)) * 1.4;
+  }
+  return col;
+}
+
+// ── 深海の発光生物 ──
+vec3 deepSea(vec2 p) {
+  float t = uTime;
+  vec3 col = mix(vec3(0.0, 0.005, 0.02), vec3(0.0, 0.05, 0.11), sat01(p.y * 0.4 + 0.55));
+  // 上から差す、かすかな光の筋
+  float ray = fbm(vec2(p.x * 2.0 + p.y * 0.6, t * 0.05));
+  col += vec3(0.0, 0.05, 0.08) * smoothstep(0.45, 0.8, ray) * sat01(p.y * 0.6 + 0.6);
+  // マリンスノー（3つの奥行き）
+  for (int k = 0; k < 3; k++) {
+    float fk = float(k);
+    float sc = 14.0 + fk * 10.0;
+    vec2 g = p * sc + vec2(sin(t * 0.1 + fk) * 2.0, t * (0.25 + fk * 0.15));
+    vec2 id = floor(g);
+    vec2 f = fract(g) - 0.5;
+    vec2 o = (hash2(id + fk * 17.0) - 0.5) * 0.7;
+    float d = length(f - o);
+    col += vec3(0.25, 0.4, 0.45) * smoothstep(0.08, 0.0, d) * step(0.6, hash2(id + 5.0).x) * (0.2 + 0.15 * fk);
+  }
+  // クラゲ：ふわりと縮んでは進み、ゆっくり漂う
+  for (int i = 0; i < 6; i++) {
+    float fi = float(i);
+    float sz = 0.10 + 0.12 * hash(fi * 2.3);
+    float period = 40.0 + 25.0 * hash(fi * 4.1);
+    float ph = t / period + hash(fi * 9.2);
+    vec2 c = vec2((hash(fi * 5.3 + floor(ph)) - 0.5) * 1.1 + 0.15 * sin(t * 0.07 + fi * 2.0),
+                  -1.4 + 2.8 * fract(ph));
+    float pulse = 0.5 + 0.5 * sin(t * (1.1 + 0.4 * hash(fi)) + fi * 3.0);
+    vec2 l = rot2(p - c, 0.25 * sin(t * 0.13 + fi)) / sz;
+    vec3 tint = hsv2rgb(vec3(fract(0.48 + 0.35 * hash(fi * 6.1) + 0.03 * sin(t * 0.05 + fi)), 0.75, 1.0));
+    // かさ
+    vec2 bl = l * vec2(1.0 - 0.12 * pulse, 1.15 + 0.2 * pulse);
+    float bd = length(bl);
+    float bell = smoothstep(1.0, 0.92, bd) * smoothstep(-0.25, 0.05, l.y);
+    float rim = exp(-pow((bd - 0.95) * 9.0, 2.0)) * smoothstep(-0.3, 0.1, l.y);
+    float inner = vnoise(l * 4.0 + t * 0.2) * bell;
+    col += tint * (bell * 0.18 + rim * 0.75 + inner * 0.25);
+    // 触手
+    float tent = 0.0;
+    for (int j = 0; j < 5; j++) {
+      float fj = float(j);
+      float xo = (fj - 2.0) * 0.32;
+      float yy = -l.y;
+      float sway = 0.12 * sin(yy * 3.0 - t * 1.6 + fj * 1.3 + fi) * yy;
+      float d = abs(l.x - xo * (1.0 - 0.1 * yy) - sway);
+      tent += smoothstep(0.06, 0.0, d) * smoothstep(-0.1, 0.1, yy) * smoothstep(3.2 + fj * 0.2, 0.5, yy);
+    }
+    col += tint * tent * 0.35;
+    col += tint * 0.06 * exp(-dot(l, l) * 0.5);
+  }
+  // ときどき光るプランクトン
+  vec2 g = p * 9.0 + vec2(t * 0.05, -t * 0.08);
+  vec2 id = floor(g);
+  float tw = sin(t * (0.5 + hash2(id).y) + hash2(id).x * 50.0);
+  vec2 f = fract(g) - hash2(id + 9.0);
+  col += vec3(0.2, 0.9, 1.0) * smoothstep(0.05, 0.0, length(f)) * smoothstep(0.85, 1.0, tw) * 0.8;
+  return col;
+}
+
+// ── 雨の窓と街の灯り ──
+vec3 cityBokeh(vec2 p, float blur) {
+  float t = uTime;
+  vec3 col = mix(vec3(0.02, 0.025, 0.05), vec3(0.06, 0.05, 0.09), sat01(0.5 - p.y * 0.5));
+  for (int i = 0; i < 34; i++) {
+    float fi = float(i);
+    vec2 r = hash2(vec2(fi * 1.7, 4.2));
+    vec2 c = vec2((r.x - 0.5) * 2.4, -0.95 + 1.6 * r.y);
+    c.x += 0.02 * sin(t * 0.1 + fi);
+    float rad = (0.05 + 0.09 * hash(fi * 3.3)) * blur;
+    float d = length(p - c);
+    vec3 lc = hash(fi * 8.1) < 0.6 ? vec3(1.0, 0.62, 0.25) : (hash(fi * 2.9) < 0.5 ? vec3(0.95, 0.85, 0.6) : vec3(0.4, 0.7, 1.0));
+    if (hash(fi * 5.5) < 0.12) lc = vec3(1.0, 0.25, 0.2);
+    float on = 0.75 + 0.25 * sin(t * (0.2 + 0.5 * hash(fi)) + fi);
+    col += lc * smoothstep(rad, rad * 0.8, d) * 0.22 * on + lc * exp(-d * d / (rad * rad * 4.0)) * 0.08 * on;
+  }
+  return col;
+}
+
+vec3 rainWindow(vec2 p) {
+  float t = uTime;
+  vec2 offs = vec2(0.0);
+  float wet = 0.0;
+  float spec = 0.0;
+  // 止まっている小さな水滴
+  vec2 g = p * vec2(22.0, 22.0);
+  vec2 id = floor(g);
+  vec2 f = fract(g) - 0.5;
+  vec2 rr = hash2(id);
+  vec2 dp = f - (rr - 0.5) * 0.6;
+  float life = fract(t * 0.05 + rr.x * 7.0);
+  float sr = max(0.18 * rr.y * smoothstep(1.0, 0.7, life), 0.01);
+  float dm = smoothstep(sr, sr * 0.6, length(dp)) * step(0.45, rr.x);
+  offs += dp * dm * 0.09;
+  wet += dm;
+  spec += smoothstep(sr * 0.45, 0.0, length(dp - vec2(-0.35, 0.35) * sr)) * dm;
+  // 流れ落ちる大きな水滴と、その後ろに残る筋
+  for (int k = 0; k < 2; k++) {
+    float fk = float(k);
+    float cols = 7.0 + fk * 4.0;
+    vec2 q = p * vec2(cols * 0.5, 1.0);
+    float cid = floor(q.x);
+    float fx = fract(q.x) - 0.5;
+    float h1 = hash(cid * 3.7 + fk * 11.0);
+    float spd = 0.10 + 0.12 * h1;
+    float yph = t * spd + h1 * 9.0;
+    float cyc = floor(yph);
+    // ゆっくり→急にすべる、の不規則な動き
+    float fy = fract(yph);
+    float slide = fy + 0.07 * sin(fy * 18.0 + h1 * 5.0);
+    float y = 1.3 - 2.8 * slide;
+    float wig = 0.18 * sin(p.y * 6.0 + h1 * 10.0) + 0.1 * sin(p.y * 13.0 + cid);
+    float xd = fx - wig * 0.35 - (hash(cid + cyc) - 0.5) * 0.3;
+    float exists = step(0.3, hash(cid * 1.9 + cyc * 3.3 + fk));
+    float dy = (p.y - y) * cols * 0.5;
+    vec2 dv = vec2(xd, dy * 0.75);
+    float big = smoothstep(0.30, 0.22, length(dv)) * exists;
+    offs += dv * big * 0.16;
+    wet += big;
+    spec += smoothstep(0.1, 0.0, length(dv - vec2(-0.09, 0.1))) * big;
+    // 筋と、筋に残る粒
+    float trail = smoothstep(0.08, 0.02, abs(xd)) * smoothstep(0.0, 0.3, p.y - y) * smoothstep(1.4, 0.0, p.y - y) * exists;
+    float beads = smoothstep(0.12, 0.04, length(vec2(xd, fract((p.y - y) * cols * 0.9) - 0.5) * vec2(1.0, 0.8))) * trail;
+    offs += vec2(xd, 0.0) * beads * 0.08;
+    wet += trail * 0.5 + beads;
+  }
+  wet = sat01(wet);
+  // ガラス越しの街：くもったところはぼやけ、水滴の中はくっきり逆さに映る
+  vec3 fog = cityBokeh(p, 1.6);
+  vec3 clear = cityBokeh(p - offs * 9.0, 0.6);
+  vec3 col = mix(fog * 0.7 + vec3(0.025, 0.03, 0.04), clear * 1.25 + vec3(0.02, 0.025, 0.03), wet);
+  col += vec3(0.75, 0.8, 0.9) * sat01(spec) * 0.45;
+  return col;
+}
+
+// ── オーロラ ──
+vec3 aurora(vec2 p) {
+  float t = uTime;
+  float horizon = -0.58;
+  bool lake = p.y < horizon - 0.12;
+  vec2 sp = p;
+  if (lake) sp.y = 2.0 * (horizon - 0.12) - p.y + 0.01 * sin(p.y * 80.0 + t * 1.5);
+  vec3 col = mix(vec3(0.005, 0.01, 0.03), vec3(0.01, 0.03, 0.06), sat01(1.0 - (sp.y + 0.5)));
+  // 星
+  vec2 sc = floor(sp * 80.0);
+  float sh = hash2(sc).x;
+  col += vec3(0.8) * step(0.993, sh) * (0.5 + 0.5 * sin(t * 2.0 + sh * 60.0)) * 0.7;
+  // 光のカーテン（3枚）
+  for (int k = 0; k < 3; k++) {
+    float fk = float(k);
+    float x = sp.x * (0.9 + fk * 0.25) + fk * 3.1;
+    float base = -0.38 + fk * 0.13 + 0.35 * (fbm(vec2(x * 0.7 + t * 0.025, fk * 4.0 + t * 0.01)) - 0.5) + 0.1 * sin(x * 1.3 + t * 0.07);
+    float yy = sp.y - base;
+    float rays = fbm(vec2(x * 9.0 + 0.6 * sin(t * 0.05 + fk), t * 0.15 + fk)) ;
+    rays = 0.35 + 0.9 * smoothstep(0.3, 0.75, rays);
+    float curtain = smoothstep(-0.10, 0.02, yy) * exp(-max(yy, 0.0) * (3.0 + fk)) * rays;
+    vec3 c1 = vec3(0.1, 1.0, 0.45);
+    vec3 c2 = mix(vec3(0.55, 0.2, 0.9), vec3(0.2, 0.5, 1.0), 0.5 + 0.5 * sin(t * 0.03 + fk * 2.0));
+    vec3 ac = mix(c1, c2, smoothstep(0.05, 0.45, yy));
+    float breathe = 0.6 + 0.4 * sin(t * 0.11 + fk * 2.1) * sin(t * 0.07 + fk);
+    col += ac * curtain * (0.6 - fk * 0.1) * breathe;
+  }
+  // 山並みと湖
+  float mtn = horizon + 0.10 * fbm(vec2(p.x * 1.6, 2.0)) + 0.06 * sin(p.x * 2.3 + 1.0);
+  float isM = smoothstep(0.004, -0.004, sp.y - mtn) * step(horizon - 0.12, sp.y);
+  col = mix(col, vec3(0.004, 0.006, 0.012), isM);
+  if (lake) col = col * 0.6 * (0.85 + 0.15 * sin(p.y * 120.0 + p.x * 4.0 + t * 0.8)) + vec3(0.0, 0.006, 0.012);
+  return col;
+}
+
+// ── 雲海と夜明け（空の色は約10分かけて夜→夜明け→昼→夕暮れと移り変わる） ──
+vec3 cloudSea(vec2 p) {
+  float t = uTime;
+  float day = 0.5 - 0.5 * cos((t + 110.0) * 6.2831853 / 600.0);        // 0=夜 1=昼
+  float dusk = exp(-pow((day - 0.35) * 5.0, 2.0));            // 夜明け・夕暮れの赤み
+  float horizon = 0.05;
+  vec3 zenith = mix(vec3(0.01, 0.015, 0.05), vec3(0.15, 0.35, 0.75), day);
+  vec3 low = mix(vec3(0.04, 0.05, 0.12), vec3(0.6, 0.75, 0.95), day);
+  low = mix(low, vec3(1.0, 0.45, 0.25), dusk * 0.8);
+  float sy = p.y - horizon;
+  vec3 sky = mix(low, zenith, sat01(sy * 1.4));
+  // 太陽（月）
+  vec2 sunP = vec2(0.25, horizon - 0.15 + 0.9 * day);
+  float sd = length(p - sunP);
+  vec3 sunC = mix(vec3(1.0, 0.5, 0.25), vec3(1.0, 0.95, 0.85), day);
+  sky += sunC * (smoothstep(0.06, 0.05, sd) * 1.2 + exp(-sd * 4.0) * 0.35 * (0.3 + day));
+  // 星（夜だけ）
+  float st = step(0.994, hash2(floor(p * 90.0)).x) * (1.0 - smoothstep(0.0, 0.3, day));
+  sky += vec3(0.8) * st * smoothstep(0.0, 0.2, sy);
+  vec3 col = sky;
+  if (p.y < horizon) {
+    // 雲の海を、上から見下ろしてゆっくり進む
+    float z = 0.35 / (horizon - p.y + 0.02);
+    vec2 uv = vec2(p.x * z, z + t * 0.04);
+    float d = fbm(uv * 1.2 + vec2(t * 0.01, 0.0));
+    d += 0.5 * fbm(uv * 3.1 - vec2(0.0, t * 0.02));
+    float top = smoothstep(0.55, 1.05, d);
+    vec3 lit = mix(low * 0.9, vec3(1.0), 0.35 * day) + sunC * dusk * 0.4;
+    vec3 shade = mix(vec3(0.02, 0.025, 0.06), low * 0.45 + zenith * 0.3, 0.5 + 0.5 * day);
+    vec3 cc = mix(shade, lit, top);
+    // 太陽の側が明るい
+    cc += sunC * exp(-abs(p.x - sunP.x) * 2.0) * 0.25 * (dusk + 0.3 * day) * top;
+    // 遠くはかすむ
+    col = mix(cc, low, smoothstep(2.0, 12.0, z) * 0.85);
+  }
+  return col;
+}
+
+// ── 溶岩ランプ ──
+vec3 lavaLamp(vec2 p) {
+  float t = uTime;
+  float field = 0.0;
+  for (int i = 0; i < 9; i++) {
+    float fi = float(i);
+    float per = 35.0 + 30.0 * hash(fi * 1.3);
+    float ph = t * 6.2831853 / per + hash(fi * 4.4) * 6.28;
+    vec2 c = vec2(0.42 * sin(t * 0.03 + fi * 1.7) * (0.5 + 0.5 * hash(fi * 2.2)),
+                  0.95 * sin(ph) + 0.1 * sin(ph * 2.3 + fi));
+    float r = 0.07 + 0.06 * hash(fi * 6.6);
+    vec2 d = (p - c) * vec2(1.0, 0.85 + 0.25 * cos(ph));   // 上り下りで少し縦に伸びる
+    field += r * r / (dot(d, d) + 1e-4);
+  }
+  // 下と上にたまる溶岩
+  field += 0.035 / max(p.y + 1.08, 0.01) + 0.02 / max(1.08 - p.y, 0.01);
+  float hue = 0.5 + 0.5 * sin(t * 0.015);
+  vec3 liquid = mix(vec3(0.25, 0.02, 0.18), vec3(0.03, 0.05, 0.25), hue);
+  vec3 wax1 = mix(vec3(0.95, 0.28, 0.02), vec3(0.9, 0.08, 0.35), hue);
+  vec3 wax2 = mix(vec3(1.0, 0.7, 0.15), vec3(1.0, 0.45, 0.6), hue);
+  float m = smoothstep(0.95, 1.1, field);
+  float core = smoothstep(1.3, 5.0, field);
+  vec3 col = liquid * (0.6 + 0.4 * sat01(1.0 - abs(p.x) * 0.8)) + liquid * smoothstep(0.4, 0.9, field) * 0.6;
+  col = mix(col, mix(wax1, wax2, core), m);
+  // 縁のほのかな光と、ガラスの反射
+  col += wax1 * smoothstep(0.65, 0.95, field) * (1.0 - m) * 0.25;
+  col += vec3(0.9) * smoothstep(0.03, 0.0, abs(p.x + 0.38 - 0.03 * p.y)) * 0.06;
+  return col;
+}
+
+vec3 calm(vec2 p) {
+  if (uVar < 0.5) return campfire(p);
+  if (uVar < 1.5) return deepSea(p);
+  if (uVar < 2.5) return rainWindow(p);
+  if (uVar < 3.5) return aurora(p);
+  if (uVar < 4.5) return cloudSea(p);
+  return lavaLamp(p);
+}
+
 vec3 escapeTime(vec2 pos) {
   vec2 z;
   vec2 c;
@@ -1454,7 +1775,7 @@ void main() {
   vec2 pos = uCenter + p * uScale;
 
   // 0,1=マンデルブロ・ジュリア 2=ニュートン法 3=波の干渉 4=ボロノイ図 5=万華鏡
-  // 6=水の底の光 7=星雲 8=雪の結晶 9=シャボン玉 10=宝石の城 11=洞窟 12=大地 13=ワープ 14=没入の旅 15=極彩色の渦
+  // 6=水の底の光 7=星雲 8=雪の結晶 9=シャボン玉 10=宝石の城 11=洞窟 12=大地 13=ワープ 14=没入の旅 15=極彩色の渦 16=やすらぎの景色
   vec3 col;
   if (uMode < 1.5) col = escapeTime(pos);
   else if (uMode < 2.5) col = newton(pos);
@@ -1470,6 +1791,7 @@ void main() {
   else if (uMode < 12.5) col = imLand(pos);
   else if (uMode < 13.5) col = imWarp(pos);
   else if (uMode < 14.5) col = journey(pos);
-  else col = psy(pos);
+  else if (uMode < 15.5) col = psy(pos);
+  else col = calm(pos) * uJ.y;
   fragColor = vec4(pow(clamp(col, 0.0, 1.0), vec3(0.95)), 1.0);
 }
