@@ -44,6 +44,7 @@
   #rec .lab{font-size:13px;color:#bbb;margin:10px 0 6px}
   #rec .chips{display:flex;flex-wrap:wrap;gap:6px}
   #rec .chips button.sel{background:#4c8dff}
+  #rec .chips button:disabled{opacity:.3;cursor:default}
   #rec .note{font-size:12px;color:#999;margin:10px 0}
   #rec .go{width:100%;padding:12px;font-size:15px;background:#c62f3a;margin-top:6px}
   #recBadge{position:fixed;top:calc(env(safe-area-inset-top) + 12px);right:12px;display:none;align-items:center;gap:8px;
@@ -75,14 +76,14 @@
 <div id="rec">
   <h3>録画して動画ファイルにする</h3>
   <div class="lab">形式</div>
-  <div class="chips" data-k="shorts"><button data-v="0">そのままの画面</button><button data-v="1">YouTubeショート（縦1080×1920）</button></div>
+  <div class="chips" data-k="shorts"><button data-v="0">そのままの画面</button><button data-v="1">YouTubeショート（縦1080×1920・3分まで）</button></div>
   <div class="lab">長さ</div>
-  <div class="chips" data-k="sec"><button data-v="15">15秒</button><button data-v="30">30秒</button><button data-v="60">60秒</button></div>
+  <div class="chips" data-k="sec"><button data-v="15">15秒</button><button data-v="30">30秒</button><button data-v="60">1分</button><button data-v="180">3分</button><button data-v="300">5分</button><button data-v="600">10分</button><button data-v="1800">30分</button><button data-v="3600">1時間</button></div>
   <div class="lab">なめらかさ</div>
   <div class="chips" data-k="fps"><button data-v="30">30コマ/秒</button><button data-v="60">60コマ/秒</button></div>
   <div class="lab">音</div>
   <div class="chips" data-k="audio"><button data-v="1">環境音を入れる</button><button data-v="0">音なし</button></div>
-  <div class="note">見えている映像をそのまま録ります（ボタンや文字は映りません）。録画中は画質を最高に固定します。できた動画は「ダウンロード」フォルダに保存されます。</div>
+  <div class="note">見えている映像をそのまま録ります（ボタンや文字は映りません）。録画中は画質を最高に固定します。できた動画は「ダウンロード」フォルダに保存されます。<br>録画中は、この窓を最小化したり、ほかの窓で完全に隠したりしないでください（映像が止まります）。10分を超える動画は、ファイルが大きくなりすぎないよう画質を少し下げます（1時間で約3GB）。</div>
   <button class="go" id="recGo">● 録画を始める</button>
 </div>
 <div id="recBadge"><i></i><span id="recTime">録画中</span><button id="recStop">止める</button></div>
@@ -2765,7 +2766,7 @@ function recCapture(){
   r.globalAlpha=1; r.drawImage(src,0,0,c.width,c.height);
   if(S.fade>0){ r.fillStyle=`rgba(0,0,0,${S.fade})`; r.fillRect(0,0,c.width,c.height); }
   const t=(performance.now()-REC.t0)/1000;
-  $('recTime').textContent=`録画中 ${Math.min(RECOPT.sec,Math.floor(t))} / ${RECOPT.sec}秒`;
+  $('recTime').textContent=`録画中 ${mmss(Math.min(RECOPT.sec,Math.floor(t)))} / ${mmss(RECOPT.sec)}`;
 }
 function pickType(){
   const list=['video/mp4;codecs=avc1.640028,mp4a.40.2','video/mp4;codecs=avc1,mp4a','video/mp4',
@@ -2775,6 +2776,8 @@ function pickType(){
 }
 function toast(html,ms){ const t=$('toast'); t.innerHTML=html; t.style.display='block'; clearTimeout(toast.h); toast.h=setTimeout(()=>t.style.display='none',ms||6000); }
 function two(v){ return String(v).padStart(2,'0'); }
+function mmss(s){ return s>=3600 ? `${Math.floor(s/3600)}:${two(Math.floor(s%3600/60))}:${two(s%60)}` : `${Math.floor(s/60)}:${two(s%60)}`; }
+let wakeLock=null;
 function recStart(){
   closeRec();
   if(!window.MediaRecorder || !REC.canvas.captureStream){ toast('このブラウザは録画に対応していません。<br>Chrome か Firefox でお試しください。'); return; }
@@ -2791,7 +2794,10 @@ function recStart(){
     const as=Sound.stream(); if(as) as.getAudioTracks().forEach(t=>stream.addTrack(t));
   }
   const px=(REC.shorts?1080*1920:REC.w*REC.h);
-  const bps=Math.round(Math.min(40e6,Math.max(12e6,px*RECOPT.fps*0.15)));
+  // 長い動画ほど画質を少し下げ、ファイルが大きくなりすぎないようにする（1時間で約3GB）
+  const bps = RECOPT.sec<=180 ? Math.round(Math.min(40e6,Math.max(12e6,px*RECOPT.fps*0.15)))
+    : RECOPT.sec<=600 ? Math.round(Math.min(20e6,Math.max(8e6,px*RECOPT.fps*0.10)))
+    : Math.round(Math.min(7e6,Math.max(5e6,px*RECOPT.fps*0.06)));
   try { REC.rec=new MediaRecorder(stream, type?{mimeType:type, videoBitsPerSecond:bps, audioBitsPerSecond:160000}:{videoBitsPerSecond:bps}); }
   catch(e){ REC.on=false; recRestore(); toast('録画を始められませんでした。<br>'+e); return; }
   REC.ext=(REC.rec.mimeType||type).indexOf('mp4')>=0?'mp4':'webm';
@@ -2800,11 +2806,13 @@ function recStart(){
   REC.rec.onstop=recSave;
   recCapture(); REC.t0=performance.now(); REC.rec.start(1000);
   $('recBadge').style.display='flex';
+  try{ if(navigator.wakeLock) navigator.wakeLock.request('screen').then(l=>wakeLock=l).catch(()=>{}); }catch(e){}   // 録画中は画面を消さない
   REC.timer=setTimeout(recStop, RECOPT.sec*1000+150);
 }
 function recStop(){ clearTimeout(REC.timer); if(REC.rec && REC.rec.state!=='inactive') REC.rec.stop(); }
 function recRestore(){
   REC.on=false; $('recBadge').style.display='none';
+  try{ if(wakeLock){ wakeLock.release(); wakeLock=null; } }catch(e){}
   for(const c of [glc,cv]){ const d=c.style.display; c.style.cssText=''; c.style.display=d; }
   resize(); sinceAdj=0;
 }
@@ -2819,9 +2827,12 @@ function recSave(){
   toast(`動画を保存しました<br><b>${name}</b><br>（ダウンロード フォルダ・${(blob.size/1048576).toFixed(1)}MB）`
     +(REC.shorts?'<br>YouTube Studio の「アップロード」から、ショートとして投稿できます。':''), 9000);
 }
-function syncChips(){ document.querySelectorAll('#rec .chips').forEach(g=>{ const k=g.dataset.k;
-  g.querySelectorAll('button').forEach(b=>b.classList.toggle('sel', +b.dataset.v===+RECOPT[k])); }); }
-document.querySelectorAll('#rec .chips button').forEach(b=>on(b,()=>{ RECOPT[b.parentNode.dataset.k]=+b.dataset.v; syncChips(); }));
+function syncChips(){
+  if(RECOPT.shorts && RECOPT.sec>180) RECOPT.sec=180;   // ショートは3分まで
+  document.querySelectorAll('#rec .chips').forEach(g=>{ const k=g.dataset.k;
+  g.querySelectorAll('button').forEach(b=>{ b.classList.toggle('sel', +b.dataset.v===+RECOPT[k]);
+    b.disabled = k==='sec' && RECOPT.shorts && +b.dataset.v>180; }); }); }
+document.querySelectorAll('#rec .chips button').forEach(b=>on(b,()=>{ if(b.disabled) return; RECOPT[b.parentNode.dataset.k]=+b.dataset.v; syncChips(); }));
 function openRec(){ if(REC.on) return; closeMenu(); syncChips(); $('rec').classList.add('open'); menuOpen=true; }
 function closeRec(){ $('rec').classList.remove('open'); menuOpen=false; }
 $('rec').addEventListener('pointerdown',e=>e.stopPropagation());

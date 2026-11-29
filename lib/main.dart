@@ -344,6 +344,14 @@ class _DriftPageState extends State<DriftPage> with SingleTickerProviderStateMix
 
   String _two(int v) => v.toString().padLeft(2, '0');
 
+  /// 秒数を「1時間5分」「12分」「40秒」のように書く
+  String _dur(double sec) {
+    final s = sec.round();
+    if (s >= 3600) return '${s ~/ 3600}時間${(s % 3600) ~/ 60}分';
+    if (s >= 60) return '${(s / 60).ceil()}分';
+    return '$s秒';
+  }
+
   /// 1コマずつ正確な時間で描き直し、Android 側で動画ファイルにする
   Future<void> _record() async {
     final sh = shader;
@@ -373,7 +381,15 @@ class _DriftPageState extends State<DriftPage> with SingleTickerProviderStateMix
     } catch (_) {}
     if (!mounted) return;
     final kx = w / logical.width, ky = h / logical.height;
-    final bitrate = (w * h * s.fps * 0.15).clamp(12e6, 40e6).round();
+    // 長い動画ほど画質を少し下げ、ファイルが大きくなりすぎないようにする（1時間で約3GB）
+    final int bitrate;
+    if (s.seconds <= 180) {
+      bitrate = (w * h * s.fps * 0.15).clamp(12e6, 40e6).round();
+    } else if (s.seconds <= 600) {
+      bitrate = (w * h * s.fps * 0.10).clamp(8e6, 20e6).round();
+    } else {
+      bitrate = (w * h * s.fps * 0.06).clamp(5e6, 7e6).round();
+    }
     final total = s.seconds * s.fps;
 
     hideTimer?.cancel();
@@ -397,9 +413,14 @@ class _DriftPageState extends State<DriftPage> with SingleTickerProviderStateMix
     try {
       Uint8List? pcm;
       if (s.audio) {
-        pcm = await compute(makeScapePcm, <Object>[drift.scape, s.seconds.toDouble()]);
+        pcm = await compute(makeScapeLoopPcm, drift.scape);
       }
-      await RecorderChannel.start(width: w, height: h, fps: s.fps, bitrate: bitrate, pcm: pcm);
+      final t = DateTime.now();
+      final name = 'mandelbrot_drift_${t.year}${_two(t.month)}${_two(t.day)}_'
+          '${_two(t.hour)}${_two(t.minute)}${_two(t.second)}${s.shorts ? '_short' : ''}.mp4';
+      await RecorderChannel.start(
+          width: w, height: h, fps: s.fps, bitrate: bitrate, name: name, seconds: s.seconds.toDouble(), pcm: pcm);
+      final watch = Stopwatch()..start();
       if (mounted) setState(() => recStage = '書き出し中');
       final painter = FractalPainter(shader: sh, drift: drift, dpr: kx);
       for (var i = 0; i < total && !recCancel; i++) {
@@ -415,17 +436,21 @@ class _DriftPageState extends State<DriftPage> with SingleTickerProviderStateMix
         final bytes = await img.toByteData(format: ui.ImageByteFormat.rawRgba);
         img.dispose();
         await RecorderChannel.frame(bytes!.buffer.asUint8List());
-        if (mounted && (i % 3 == 0 || i == total - 1)) setState(() => recProgress = (i + 1) / total);
+        if (mounted && (i % 3 == 0 || i == total - 1)) {
+          // 残り時間の目安
+          final left = watch.elapsedMilliseconds / (i + 1) * (total - i - 1) / 1000;
+          setState(() {
+            recProgress = (i + 1) / total;
+            if (i > 30) recStage = '書き出し中（残り約${_dur(left)}）';
+          });
+        }
       }
       if (mounted) setState(() => recStage = recCancel ? '取り消しています…' : '保存しています…');
-      final t = DateTime.now();
-      final name = 'mandelbrot_drift_${t.year}${_two(t.month)}${_two(t.day)}_'
-          '${_two(t.hour)}${_two(t.minute)}${_two(t.second)}${s.shorts ? '_short' : ''}.mp4';
-      path = await RecorderChannel.finish(cancel: recCancel, name: name);
+      path = await RecorderChannel.finish(cancel: recCancel);
     } catch (e) {
       failure = e;
       try {
-        await RecorderChannel.finish(cancel: true, name: 'cancel.mp4');
+        await RecorderChannel.finish(cancel: true);
       } catch (_) {}
     } finally {
       drift.recording = false;

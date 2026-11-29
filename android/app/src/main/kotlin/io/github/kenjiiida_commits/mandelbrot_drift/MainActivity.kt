@@ -40,6 +40,8 @@ class MainActivity : FlutterActivity() {
                         call.argument<Int>("bitrate") ?: 12_000_000,
                         call.argument<ByteArray>("pcm"),
                         call.argument<Int>("sampleRate") ?: 44100,
+                        call.argument<Double>("audioSeconds") ?: 0.0,
+                        call.argument<String>("name") ?: "video.mp4",
                     )
                     null
                 }
@@ -50,7 +52,7 @@ class MainActivity : FlutterActivity() {
                 "finish" -> work(result) {
                     val r = recorder
                     recorder = null
-                    val path = r?.finish(call.argument<Boolean>("cancel") ?: false, call.argument<String>("name") ?: "video.mp4")
+                    val path = r?.finish(call.argument<Boolean>("cancel") ?: false)
                     lastShare = r?.shareIntent()
                     path
                 }

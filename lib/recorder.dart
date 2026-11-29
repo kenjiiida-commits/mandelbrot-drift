@@ -21,6 +21,8 @@ class RecorderChannel {
     required int height,
     required int fps,
     required int bitrate,
+    required String name,
+    required double seconds,
     Uint8List? pcm,
   }) =>
       _ch.invokeMethod('start', {
@@ -30,6 +32,8 @@ class RecorderChannel {
         'bitrate': bitrate,
         'pcm': pcm,
         'sampleRate': 44100,
+        'audioSeconds': seconds,
+        'name': name,
       });
 
   /// この機種で書き出せる大きさを聞く
@@ -41,8 +45,8 @@ class RecorderChannel {
 
   static Future<void> frame(Uint8List rgba) => _ch.invokeMethod('frame', rgba);
 
-  static Future<String?> finish({required bool cancel, required String name}) =>
-      _ch.invokeMethod<String>('finish', {'cancel': cancel, 'name': name});
+  static Future<String?> finish({required bool cancel}) =>
+      _ch.invokeMethod<String>('finish', {'cancel': cancel});
 
   static Future<bool> share() async => (await _ch.invokeMethod<bool>('share')) ?? false;
 }
@@ -58,7 +62,8 @@ class RecordSheet extends StatefulWidget {
 }
 
 class _RecordSheetState extends State<RecordSheet> {
-  Widget _choices<T>(String label, List<(String, T)> items, T value, void Function(T) onSel) {
+  Widget _choices<T>(String label, List<(String, T)> items, T value, void Function(T) onSel,
+      {bool Function(T)? enabled}) {
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 6),
       child: Column(
@@ -74,7 +79,7 @@ class _RecordSheetState extends State<RecordSheet> {
                 ChoiceChip(
                   label: Text(it.$1),
                   selected: it.$2 == value,
-                  onSelected: (_) => setState(() => onSel(it.$2)),
+                  onSelected: (enabled == null || enabled(it.$2)) ? (_) => setState(() => onSel(it.$2)) : null,
                 ),
             ],
           ),
@@ -96,8 +101,17 @@ class _RecordSheetState extends State<RecordSheet> {
               padding: EdgeInsets.fromLTRB(20, 16, 20, 4),
               child: Text('録画して動画ファイルにする', style: TextStyle(fontSize: 17, fontWeight: FontWeight.w600)),
             ),
-            _choices<bool>('形式', [('そのままの画面', false), ('YouTubeショート（縦1080×1920）', true)], s.shorts, (v) => s.shorts = v),
-            _choices<int>('長さ', [('15秒', 15), ('30秒', 30), ('60秒', 60)], s.seconds, (v) => s.seconds = v),
+            _choices<bool>('形式', [('そのままの画面', false), ('YouTubeショート（縦1080×1920・3分まで）', true)], s.shorts, (v) {
+              s.shorts = v;
+              if (v && s.seconds > 180) s.seconds = 180; // ショートは3分まで
+            }),
+            _choices<int>(
+              '長さ',
+              [('15秒', 15), ('30秒', 30), ('1分', 60), ('3分', 180), ('5分', 300), ('10分', 600), ('30分', 1800), ('1時間', 3600)],
+              s.seconds,
+              (v) => s.seconds = v,
+              enabled: (v) => !s.shorts || v <= 180,
+            ),
             _choices<int>('なめらかさ', [('30コマ/秒', 30), ('60コマ/秒（書き出しに時間がかかる）', 60)], s.fps, (v) => s.fps = v),
             SwitchListTile(
               title: const Text('環境音を入れる'),
@@ -108,7 +122,9 @@ class _RecordSheetState extends State<RecordSheet> {
               padding: EdgeInsets.fromLTRB(20, 0, 20, 8),
               child: Text(
                 '1コマずつ描き直して書き出すので、スマホが重くてもカクつかない高画質になります。'
-                'そのぶん、動画の長さより時間がかかります。ボタンなどの表示は映りません。',
+                'そのぶん、書き出しには動画の長さの2〜3倍以上かかります。ボタンなどの表示は映りません。\n'
+                '長い動画は、充電しながら、このアプリを開いたままにしておいてください。'
+                '10分を超える動画は、ファイルが大きくなりすぎないよう画質を少し下げます（1時間で約3GB）。',
                 style: TextStyle(fontSize: 12, color: Colors.white60),
               ),
             ),

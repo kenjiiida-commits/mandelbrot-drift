@@ -11,14 +11,15 @@ import android.media.MediaMuxer
 import android.net.Uri
 import android.os.Build
 import android.os.Environment
+import android.os.ParcelFileDescriptor
 import android.provider.MediaStore
 import java.io.File
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 
 /**
- * アプリから送られてくる1コマずつの画像（RGBA）と音（PCM）を、
- * H.264（映像）と AAC（音）の MP4 動画にして、ギャラリーに保存する。
+ * アプリから送られてくる1コマずつの画像（RGBA）と、ループする音（PCM）を、
+ * H.264（映像）と AAC（音）の MP4 動画にして、ギャラリーに直接書き出す。
  */
 class VideoRecorder(private val context: Context) {
     companion object {
@@ -54,21 +55,27 @@ class VideoRecorder(private val context: Context) {
     private var height = 0
     private var fps = 30
     private var frameIndex = 0L
-    private var pcm: ShortArray? = null
-    private var pcmPos = 0
+    // 音：ループする音と、全体の長さ（音の数）
+    private var loop: ShortArray? = null
+    private var pcmPos = 0L
+    private var pcmTotal = 0L
+    private var fadeLen = 1L
     private var sampleRate = 44100
     private val pending = ArrayList<Triple<Boolean, ByteBuffer, MediaCodec.BufferInfo>>()
     private val info = MediaCodec.BufferInfo()
-    private lateinit var outFile: File
+    // 書き出し先
+    private var outUri: Uri? = null
+    private var outPfd: ParcelFileDescriptor? = null
+    private var outFile: File? = null
+    private var outLabel = ""
     private var savedUri: Uri? = null
 
-    fun start(w: Int, h: Int, fps: Int, bitrate: Int, pcmBytes: ByteArray?, sampleRate: Int) {
+    fun start(w: Int, h: Int, fps: Int, bitrate: Int, pcmLoop: ByteArray?, sampleRate: Int, audioSeconds: Double, name: String) {
         width = w
         height = h
         this.fps = fps
         frameIndex = 0
-        outFile = File(context.cacheDir, "record_${System.currentTimeMillis()}.mp4")
-        muxer = MediaMuxer(outFile.absolutePath, MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4)
+        openOutput(name)
 
         val vf = MediaFormat.createVideoFormat(MediaFormat.MIMETYPE_VIDEO_AVC, w, h)
         vf.setInteger(MediaFormat.KEY_COLOR_FORMAT, MediaCodecInfo.CodecCapabilities.COLOR_FormatYUV420Flexible)
@@ -80,13 +87,15 @@ class VideoRecorder(private val context: Context) {
         v.start()
         video = v
 
-        if (pcmBytes != null && pcmBytes.isNotEmpty()) {
-            val sb = ByteBuffer.wrap(pcmBytes).order(ByteOrder.LITTLE_ENDIAN).asShortBuffer()
+        if (pcmLoop != null && pcmLoop.isNotEmpty()) {
+            val sb = ByteBuffer.wrap(pcmLoop).order(ByteOrder.LITTLE_ENDIAN).asShortBuffer()
             val arr = ShortArray(sb.remaining())
             sb.get(arr)
-            pcm = arr
+            loop = arr
             pcmPos = 0
             this.sampleRate = sampleRate
+            pcmTotal = (audioSeconds * sampleRate).toLong()
+            fadeLen = maxOf(1L, (0.8 * sampleRate).toLong())
             val af = MediaFormat.createAudioFormat(MediaFormat.MIMETYPE_AUDIO_AAC, sampleRate, 1)
             af.setInteger(MediaFormat.KEY_AAC_PROFILE, MediaCodecInfo.CodecProfileLevel.AACObjectLC)
             af.setInteger(MediaFormat.KEY_BIT_RATE, 160000)
@@ -95,6 +104,32 @@ class VideoRecorder(private val context: Context) {
             a.configure(af, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE)
             a.start()
             audio = a
+        }
+    }
+
+    /** 書き出し先を作る：Android 10以降はギャラリー（Movies/MandelbrotDrift）に直接書く */
+    private fun openOutput(name: String) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            val values = ContentValues()
+            values.put(MediaStore.Video.Media.DISPLAY_NAME, name)
+            values.put(MediaStore.Video.Media.MIME_TYPE, "video/mp4")
+            values.put(MediaStore.Video.Media.RELATIVE_PATH, Environment.DIRECTORY_MOVIES + "/MandelbrotDrift")
+            values.put(MediaStore.Video.Media.IS_PENDING, 1)
+            val uri = context.contentResolver.insert(MediaStore.Video.Media.EXTERNAL_CONTENT_URI, values)
+                ?: throw IllegalStateException("ギャラリーに保存できませんでした")
+            val pfd = context.contentResolver.openFileDescriptor(uri, "rw")
+                ?: throw IllegalStateException("ギャラリーに書き込めませんでした")
+            outUri = uri
+            outPfd = pfd
+            outLabel = "Movies/MandelbrotDrift/$name"
+            muxer = MediaMuxer(pfd.fileDescriptor, MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4)
+        } else {
+            val dir = File(context.getExternalFilesDir(Environment.DIRECTORY_MOVIES), "MandelbrotDrift")
+            dir.mkdirs()
+            val f = File(dir, name)
+            outFile = f
+            outLabel = f.absolutePath
+            muxer = MediaMuxer(f.absolutePath, MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4)
         }
     }
 
@@ -154,11 +189,20 @@ class VideoRecorder(private val context: Context) {
         }
     }
 
+    /** k 番目の音：ループをつなげ、始めと終わりだけなめらかに大きく・小さくする */
+    private fun sampleAt(k: Long, data: ShortArray): Short {
+        var v = data[(k % data.size).toInt()].toDouble()
+        if (k < fadeLen) v *= k.toDouble() / fadeLen
+        val left = pcmTotal - k
+        if (left < fadeLen) v *= maxOf(0L, left).toDouble() / fadeLen
+        return v.toInt().toShort()
+    }
+
     /** 映像の時刻 ptsUs までの音を、音の変換器に入れる */
     private fun feedAudio(ptsUs: Long, endOfStream: Boolean) {
         val a = audio ?: return
-        val data = pcm ?: return
-        val target = if (endOfStream) data.size else minOf(data.size.toLong(), ptsUs * sampleRate / 1_000_000L).toInt()
+        val data = loop ?: return
+        val target = if (endOfStream) pcmTotal else minOf(pcmTotal, ptsUs * sampleRate / 1_000_000L)
         var tries = 0
         while (pcmPos < target && tries < 2000) {
             val idx = a.dequeueInputBuffer(10_000)
@@ -170,9 +214,9 @@ class VideoRecorder(private val context: Context) {
             val buf = a.getInputBuffer(idx) ?: continue
             buf.clear()
             buf.order(ByteOrder.LITTLE_ENDIAN)
-            val n = minOf(target - pcmPos, buf.remaining() / 2)
-            for (k in 0 until n) buf.putShort(data[pcmPos + k])
-            a.queueInputBuffer(idx, 0, n * 2, pcmPos.toLong() * 1_000_000L / sampleRate, 0)
+            val n = minOf(target - pcmPos, (buf.remaining() / 2).toLong()).toInt()
+            for (k in 0 until n) buf.putShort(sampleAt(pcmPos + k, data))
+            a.queueInputBuffer(idx, 0, n * 2, pcmPos * 1_000_000L / sampleRate, 0)
             pcmPos += n
             drain(a, false, false)
         }
@@ -185,7 +229,7 @@ class VideoRecorder(private val context: Context) {
                 t++
             }
             if (idx >= 0) {
-                a.queueInputBuffer(idx, 0, 0, pcmPos.toLong() * 1_000_000L / sampleRate, MediaCodec.BUFFER_FLAG_END_OF_STREAM)
+                a.queueInputBuffer(idx, 0, 0, pcmPos * 1_000_000L / sampleRate, MediaCodec.BUFFER_FLAG_END_OF_STREAM)
             }
         }
     }
@@ -237,26 +281,29 @@ class VideoRecorder(private val context: Context) {
         pending.clear()
     }
 
-    /** 書き出しを終えてギャラリーに保存する。保存した場所を返す（取り消しのときは null） */
-    fun finish(cancel: Boolean, name: String): String? {
+    /** 書き出しを終えて保存する。保存した場所を返す（取り消しのときは null） */
+    fun finish(cancel: Boolean): String? {
         try {
-            val v = video
-            if (v != null) {
-                var idx = v.dequeueInputBuffer(10_000)
-                var t = 0
-                while (idx < 0 && t < 200) {
-                    drain(v, true, false)
-                    idx = v.dequeueInputBuffer(10_000)
-                    t++
+            if (!cancel) {
+                val v = video
+                if (v != null) {
+                    var idx = v.dequeueInputBuffer(10_000)
+                    var t = 0
+                    while (idx < 0 && t < 200) {
+                        drain(v, true, false)
+                        idx = v.dequeueInputBuffer(10_000)
+                        t++
+                    }
+                    if (idx >= 0) {
+                        v.queueInputBuffer(idx, 0, 0, frameIndex * 1_000_000L / fps, MediaCodec.BUFFER_FLAG_END_OF_STREAM)
+                    }
+                    drain(v, true, true)
                 }
-                if (idx >= 0) {
-                    v.queueInputBuffer(idx, 0, 0, frameIndex * 1_000_000L / fps, MediaCodec.BUFFER_FLAG_END_OF_STREAM)
+                val a = audio
+                if (a != null) {
+                    feedAudio(frameIndex * 1_000_000L / fps, true)
+                    drain(a, false, true)
                 }
-                drain(v, true, true)
-            }
-            if (audio != null) {
-                feedAudio(frameIndex * 1_000_000L / fps, true)
-                drain(audio!!, false, true)
             }
         } finally {
             try { video?.stop() } catch (e: Exception) {}
@@ -265,41 +312,27 @@ class VideoRecorder(private val context: Context) {
             try { audio?.release() } catch (e: Exception) {}
             try { if (started) muxer?.stop() } catch (e: Exception) {}
             try { muxer?.release() } catch (e: Exception) {}
+            try { outPfd?.close() } catch (e: Exception) {}
             video = null
             audio = null
             muxer = null
+            outPfd = null
         }
+        val uri = outUri
         if (cancel || !started) {
-            outFile.delete()
+            if (uri != null) {
+                try { context.contentResolver.delete(uri, null, null) } catch (e: Exception) {}
+            }
+            outFile?.delete()
             return null
         }
-        return saveToGallery(name)
-    }
-
-    private fun saveToGallery(name: String): String {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            val resolver = context.contentResolver
+        if (uri != null) {
             val values = ContentValues()
-            values.put(MediaStore.Video.Media.DISPLAY_NAME, name)
-            values.put(MediaStore.Video.Media.MIME_TYPE, "video/mp4")
-            values.put(MediaStore.Video.Media.RELATIVE_PATH, Environment.DIRECTORY_MOVIES + "/MandelbrotDrift")
-            values.put(MediaStore.Video.Media.IS_PENDING, 1)
-            val uri = resolver.insert(MediaStore.Video.Media.EXTERNAL_CONTENT_URI, values)
-                ?: throw IllegalStateException("ギャラリーに保存できませんでした")
-            resolver.openOutputStream(uri)?.use { out -> outFile.inputStream().use { it.copyTo(out) } }
-            values.clear()
             values.put(MediaStore.Video.Media.IS_PENDING, 0)
-            resolver.update(uri, values, null, null)
-            outFile.delete()
+            context.contentResolver.update(uri, values, null, null)
             savedUri = uri
-            return "Movies/MandelbrotDrift/$name"
         }
-        val dir = File(context.getExternalFilesDir(Environment.DIRECTORY_MOVIES), "MandelbrotDrift")
-        dir.mkdirs()
-        val f = File(dir, name)
-        outFile.copyTo(f, true)
-        outFile.delete()
-        return f.absolutePath
+        return outLabel
     }
 
     /** 保存した動画を、YouTube などのアプリに渡すための指示 */
