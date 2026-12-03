@@ -3641,6 +3641,113 @@ const flock = (() => {
 })();
 
 // ───────── 環境音：その場で計算して作り、つなぎ目なくループさせて鳴らす ─────────
+// 気持ちいい世界：映像の動きとぴったり合った音（1周ぶん、つなぎ目なくループする）
+// v：0=振り子の波 1=色の棒 2=歯車 3=砂を切る 4=ぷるぷるの玉 5=転がる玉 6=ドミノ 7=点の波
+const SCENE_LEN = [60, 12, 8 * 2 * Math.PI / (20 * 0.35), 4, 3.2, 11.7, 11, 4];
+function sceneSound(v, sr) {
+  const P = SCENE_LEN[v], n = Math.round(P * sr), x = new Float32Array(n), TAU = 2 * Math.PI;
+  let seed = 7 + v * 31;
+  const rnd = () => { seed = (seed * 1103515245 + 12345) & 0x7fffffff; return seed / 0x7fffffff; };
+  const put = (i, val) => { x[((i % n) + n) % n] += val; };
+  const qf = f => Math.max(1, Math.round(f * P)) / P;     // ループの長さにぴったり合う高さ
+  // はじく音（ポーン）
+  const pluck = (t, f, amp, dec) => {
+    const i0 = Math.round(t * sr), len = Math.round(sr * dec * 5);
+    for (let j = 0; j < len; j++) { const tt = j / sr;
+      put(i0 + j, amp * Math.min(1, tt * 400) * Math.exp(-tt / dec) * (Math.sin(TAU * f * tt) + 0.3 * Math.sin(TAU * 2 * f * tt) + 0.12 * Math.sin(TAU * 3 * f * tt))); }
+  };
+  // カチッ・カタッ（短い雑音）
+  const click = (t, amp, bright, dec) => {
+    const i0 = Math.round(t * sr), len = Math.round(sr * 0.06); let s = 0;
+    const a = 1 - Math.exp(-TAU * bright / sr);
+    for (let j = 0; j < len; j++) { const tt = j / sr; s += a * (rnd() * 2 - 1 - s);
+      put(i0 + j, amp * s * Math.exp(-tt * (dec || 160)) * 3); }
+  };
+  // ざあっ・しゃっ（ふくらんでしぼむ雑音）。grain>0 でざくざくした手ざわり
+  const swell = (t0, t1, amp, bright, grain) => {
+    const i0 = Math.round(t0 * sr), len = Math.round((t1 - t0) * sr); let s = 0, g = 1;
+    const a = 1 - Math.exp(-TAU * bright / sr);
+    for (let j = 0; j < len; j++) { s += a * (rnd() * 2 - 1 - s);
+      if (grain && j % Math.round(sr * 0.012) === 0) g = 0.3 + 0.7 * Math.pow(rnd(), 2) * (1 + grain);
+      put(i0 + j, amp * s * Math.sin(Math.PI * j / len) * (grain ? g : 1) * 2); }
+  };
+  // ぽふっ・ことっ（低い音）
+  const thud = (t, f, amp) => {
+    const i0 = Math.round(t * sr), len = Math.round(sr * 0.35);
+    for (let j = 0; j < len; j++) { const tt = j / sr; put(i0 + j, amp * Math.sin(TAU * f * tt) * Math.exp(-tt * 14) * Math.min(1, tt * 800)); }
+  };
+  // ぷるん（高さが揺れながら消える）
+  const boing = (t, f, amp) => {
+    const i0 = Math.round(t * sr), len = Math.round(sr * 0.9); let ph = 0;
+    for (let j = 0; j < len; j++) { const tt = j / sr;
+      ph += TAU * f * (1 + 0.18 * Math.exp(-tt * 5) * Math.sin(TAU * 9 * tt)) / sr;
+      put(i0 + j, amp * Math.sin(ph) * Math.exp(-tt * 4.5) * Math.min(1, tt * 300)); }
+  };
+  // 静かな下じき（ループに合わせた高さ）
+  const bed = (fs, amp) => {
+    const qs = fs.map(qf);
+    for (let i = 0; i < n; i++) { const t = i / sr; let s = 0;
+      for (let k = 0; k < qs.length; k++) s += Math.sin(TAU * qs[k] * t + k) * (0.6 + 0.4 * Math.sin(TAU * t / P + k * 2));
+      x[i] += amp * s / qs.length; }
+  };
+  const PENTA = [0, 2, 4, 7, 9];
+  const note = (k, base) => base * Math.pow(2, (PENTA[k % 5] + 12 * Math.floor(k / 5)) / 12);
+
+  if (v === 0) {            // 振り子：そろう瞬間にチャイム、半分の時間で2列に分かれる瞬間に小さな音
+    bed([110, 164.8, 220], 0.05);
+    [880, 1318.5, 1760, 2637].forEach((f, i) => pluck(0.0, f, 0.22 / (i + 1), 2.5));
+    [660, 990].forEach((f, i) => pluck(30.0, f, 0.1 / (i + 1), 1.5));
+  } else if (v === 1) {     // 色の棒：着いたらカチッ（低い棒から高い音へ）、そろったらきらり、ばらけるときに しゃっ
+    bed([146.8, 220], 0.03);
+    for (let i = 0; i < 24; i++) { const t = (0.24 + i / 24 * 0.55) * 12;
+      click(t, 0.18, 3500); pluck(t, note(i, 392), 0.12, 0.25); }
+    [1568, 2093, 2637].forEach((f, i) => pluck(0.8 * 12, f, 0.12, 1.2 - i * 0.2));
+    swell(0.88 * 12, 12.0, 0.12, 2500, 0);
+  } else if (v === 2) {     // 歯車：カチ・コチと規則正しく
+    const D = P / 8;
+    bed([73.4, 110], 0.04);
+    for (let k = 0; k < 8; k++) { click(k * D, k % 2 ? 0.16 : 0.22, k % 2 ? 2500 : 4200, 220); thud(k * D, k % 2 ? 190 : 240, 0.05); }
+    for (let k = 0; k < 16; k++) click(k * D / 2 + D / 4, 0.05, 6000, 300);   // 小さな歯車の細かい音
+  } else if (v === 3) {     // 砂を切る：ざくっ（ナイフが砂の中を進む）→ ぽふっ（倒れる）→ さらさら（送られる）
+    bed([98, 147], 0.03);
+    swell(0.5, 1.2, 0.35, 3800, 1.5);
+    click(1.2, 0.15, 1500, 90);
+    thud(2.64, 90, 0.35); swell(2.6, 3.0, 0.1, 1800, 1.0);
+    swell(3.12, 4.0, 0.05, 1200, 0.5);
+  } else if (v === 4) {     // ぷるぷるの玉：むにゅ…（つぶれる）→ ぷるん（戻る）
+    bed([130.8, 196], 0.03);
+    { const i0 = 0, len = Math.round(1.28 * sr); let ph = 0;   // むにゅ：低い音が下がりながら大きくなる
+      for (let j = 0; j < len; j++) { const tt = j / sr, u = tt / 1.28;
+        ph += TAU * (170 - 60 * u) / sr;
+        put(i0 + j, 0.16 * Math.sin(ph + 0.5 * Math.sin(ph * 0.5)) * Math.sin(Math.PI * Math.min(1, u * 1.1) * 0.5) * (1 - Math.pow(u, 8))); } }
+    swell(0.1, 1.28, 0.05, 600, 0);
+    boing(1.28, 300, 0.32);
+  } else if (v === 5) {     // 転がる玉：レールに着くとコトン、転がる間はごろごろ
+    bed([110, 165], 0.03);
+    for (let m = 0; m < 3; m++) for (let k = 0; k < 6; k++) {
+      const t = k * 1.95 + 0.35 - m * 11.7 / 3;
+      thud(t, 260 + 40 * k + 30 * m, 0.22); click(t, 0.12, 2500, 200);
+      swell(t, t + 1.6, 0.025, 300 + 40 * k, 0);
+    }
+  } else if (v === 6) {     // ドミノ：カタカタカタ…、最後にぱたん、起き上がるときにしゃらっ
+    bed([123.5, 185], 0.03);
+    for (let g = 0; g < 36; g++) { const t = (g + 2) / 37 * 0.62 * 11;
+      click(t, 0.25, 3000 + 1500 * rnd(), 260); thud(t, 400 + 80 * (g % 3), 0.04); }
+    thud((37 / 37) * 0.62 * 11 + 0.15, 120, 0.2);
+    swell(0.86 * 11, 0.98 * 11, 0.08, 3000, 0.8);
+  } else {                  // 点の波：4秒でひと呼吸する和音
+    for (let i = 0; i < n; i++) { const t = i / sr, br = 0.5 - 0.5 * Math.cos(TAU * t / P);
+      x[i] += 0.12 * br * (Math.sin(TAU * qf(220) * t) + 0.7 * Math.sin(TAU * qf(277.2) * t) + 0.5 * Math.sin(TAU * qf(329.6) * t)) / 2.2; }
+    pluck(0.0, 880, 0.05, 1.2);
+  }
+  // 大きすぎる音をやわらげて、全体の音量をそろえる
+  let m = 1e-9; for (const s of x) m = Math.max(m, Math.abs(s));
+  for (let i = 0; i < n; i++) x[i] = Math.tanh(x[i] / m * 2.5);
+  m = 1e-9; for (const s of x) m = Math.max(m, Math.abs(s));
+  for (let i = 0; i < n; i++) x[i] = x[i] / m * 0.6;
+  return x;
+}
+
 const Sound = (() => {
   const SR = 22050, LEN = 24, N = SR * LEN;
   const q = f => Math.round(f * LEN) / LEN;   // ループの長さで割り切れる周波数に丸める
@@ -3728,12 +3835,21 @@ const Sound = (() => {
     setTimeout(() => { try { s.stop(); } catch (e) {} }, 700);
     gain = null; src = null;
   }
-  function play(kind) {
-    if (!cache[kind]) { const data = MAKERS[kind](); const b = ctx.createBuffer(1, N, SR); b.copyToChannel(data, 0); cache[kind] = b; }
+  let clock = null, startAt = 0, startOff = 0;
+  function play(kind, quick) {
+    if (!cache[kind]) {
+      const data = kind >= 100 ? sceneSound(kind - 100, SR) : MAKERS[kind]();
+      const b = ctx.createBuffer(1, data.length, SR); b.copyToChannel(data, 0); cache[kind] = b;
+    }
     const now = ctx.currentTime; fadeOut(now);
-    gain = ctx.createGain(); gain.gain.setValueAtTime(0, now); gain.gain.linearRampToValueAtTime(0.8, now + 0.8); gain.connect(ctx.destination);
+    const up = quick ? 0.05 : 0.8;
+    gain = ctx.createGain(); gain.gain.setValueAtTime(0, now); gain.gain.linearRampToValueAtTime(0.8, now + up); gain.connect(ctx.destination);
     if (tap) gain.connect(tap);
-    src = ctx.createBufferSource(); src.buffer = cache[kind]; src.loop = true; src.connect(gain); src.start(); cur = kind;
+    // 気持ちいい世界の音は、映像の時刻に合わせたところから鳴らす
+    const len = cache[kind].duration;
+    startOff = kind >= 100 && clock ? ((clock() % len) + len) % len : 0;
+    startAt = now;
+    src = ctx.createBufferSource(); src.buffer = cache[kind]; src.loop = true; src.connect(gain); src.start(now, startOff); cur = kind;
   }
   return {
     get on() { return on; },
@@ -3744,6 +3860,15 @@ const Sound = (() => {
       else { fadeOut(ctx.currentTime); cur = -1; }
     },
     setScape(kind) { if (on && ctx && kind !== cur) play(kind); },
+    setClock(f) { clock = f; },
+    // 気持ちいい世界の音と映像が0.1秒以上ずれていたら直す
+    resync() {
+      if (!on || !ctx || cur < 100 || !clock || !cache[cur]) return;
+      const len = cache[cur].duration;
+      const pos = (startOff + ctx.currentTime - startAt) % len, want = ((clock() % len) + len) % len;
+      let d = Math.abs(pos - want); d = Math.min(d, len - d);
+      if (d > 0.1) play(cur, true);
+    },
     // 録画用：鳴っている環境音を動画にも流す
     stream() {
       try { if (!ctx) ctx = new (window.AudioContext || window.webkitAudioContext)(); } catch (e) { return null; }
@@ -3755,7 +3880,7 @@ const Sound = (() => {
 
 // 見回せる模様（宝石の城と3つの景色）と、模様に合う環境音（0=静かな和音 1=風 2=洞窟 3=ワープ）
 const usesLook = i => i===16 || (i>=19 && i<=22);
-const scapeFor = i => i===29 ? 0 : i===28 ? R_SCAPES[kVar()] : i===27 ? 0 : i===26 ? G_SCAPES[kVar()] : i===25 ? D_SCAPES[kVar()] : i===24 ? L_SCAPES[kVar()] : i===22 ? J_SCAPES[kVar()] : (i===19 ? 2 : (i===20 ? 1 : (i===21 ? 3 : 0)));
+const scapeFor = i => i===29 ? 0 : i===28 ? R_SCAPES[kVar()] : i===27 ? (S.speed===1 ? 100 + kVar() : 0) : i===26 ? G_SCAPES[kVar()] : i===25 ? D_SCAPES[kVar()] : i===24 ? L_SCAPES[kVar()] : i===22 ? J_SCAPES[kVar()] : (i===19 ? 2 : (i===20 ? 1 : (i===21 ? 3 : 0)));
 const LOOK = {x:0, y:0, tx:0, ty:0, drag:false};
 const CPU = {3:phyllo, 4:rd, 5:(attractorMT || attractor), 6:rose, 8:penrose, 9:lsys, 17:poly4, 18:flock};
 const useRdGPU = () => rdGPU && rdGPU.ok;
@@ -3827,6 +3952,7 @@ function apply(i){ S.pattern=i; S.ptime=0; S.cycle=0; S.auto=true; S.cx=0; S.cy=
   updateButtons(); }
 
 // ───────── 画質の自動調整：余裕があれば解像度を上げ、さらに1画素を最大9回計算して平均する ─────────
+Sound.setClock(()=>S.ptime);
 const REC={on:false, shorts:false, w:0, h:0, canvas:document.createElement('canvas'), rctx:null, rec:null, chunks:[], t0:0, timer:0, ext:'webm'};
 const RECOPT={shorts:0, sec:30, fps:30, audio:1};
 const maxScale=Math.min(window.devicePixelRatio||1, 2);
@@ -3912,6 +4038,7 @@ function frame(now){
   if(!LOOK.drag){ const k=Math.exp(-raw*0.6); LOOK.tx*=k; LOOK.ty*=k; }
   const lf=Math.min(1,raw*6); LOOK.x+=(LOOK.tx-LOOK.x)*lf; LOOK.y+=(LOOK.ty-LOOK.y)*lf;
   Sound.setScape(scapeFor(S.pattern));
+  S.syncT=(S.syncT||0)+raw; if(S.syncT>2){ S.syncT=0; if(S.playing) Sound.resync(); }
   updateInfo();
   if(REC.on) recCapture();
   requestAnimationFrame(frame);

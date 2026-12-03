@@ -1,5 +1,5 @@
 Package: mandelbrot-drift
-Version: 2.7.0
+Version: 2.8.0
 Section: graphics
 Priority: optional
 Architecture: all
@@ -11,4 +11,4 @@ Description: Mathematical patterns that keep changing smoothly
  Penrose tiling, L-systems, reaction-diffusion, strange attractors,
  kaleidoscopes, 4D polytopes, immersive flights, psychedelic swirls and
  calm scenes (campfire, deep sea, rainy window, aurora, sea of clouds,
- lava lamp) dizzying optical illusions and creepy organic textures and oddly satisfying loops and eye-catching scenes that pull you into satisfying worlds. Includes ambient sound and video recording.
+ lava lamp) dizzying optical illusions and creepy organic textures and oddly satisfying loops with matching sounds and eye-catching scenes that pull you into satisfying worlds. Includes ambient sound and video recording.

@@ -47,6 +47,7 @@ class _DriftPageState extends State<DriftPage> with SingleTickerProviderStateMix
   final SoundEngine sound = SoundEngine();
   StreamSubscription<AccelerometerEvent>? accel;
   int lastScape = -1;
+  double _syncTimer = 0;
   ui.FragmentShader? shader;
   String? error;
   late final Ticker ticker;
@@ -77,10 +78,17 @@ class _DriftPageState extends State<DriftPage> with SingleTickerProviderStateMix
         lastScape = drift.scape;
         sound.setScape(lastScape);
       }
+      // 気持ちいい世界の音は、2秒ごとに映像とのずれを直す
+      _syncTimer += dt;
+      if (_syncTimer > 2 && drift.playing) {
+        _syncTimer = 0;
+        sound.resync();
+      }
     });
     _load();
     showUi();
     sound.init();
+    sound.clock = () => drift.ptime;
     WidgetsBinding.instance.addObserver(this);
     // スマホの傾き（加速度センサー）を受け取る
     try {
@@ -423,7 +431,9 @@ class _DriftPageState extends State<DriftPage> with SingleTickerProviderStateMix
     try {
       Uint8List? pcm;
       if (s.audio) {
-        pcm = await compute(makeScapeLoopPcm, drift.scape);
+        // 気持ちいい世界の音は、種類を「ずっと見る」で固定しているときだけ映像に合わせる
+        final kind = drift.scape >= 100 && !drift.kHold ? 0 : drift.scape;
+        pcm = await compute(makeScapeLoopPcm, <Object>[kind, drift.ptime + 1 / s.fps]);
       }
       final t = DateTime.now();
       final name = 'mandelbrot_drift_${t.year}${_two(t.month)}${_two(t.day)}_'

@@ -457,10 +457,10 @@ class Drift extends ChangeNotifier {
   /// 模様に合う環境音（0=静かな和音 1=風 2=洞窟 3=ワープ 4=たき火 5=雨）
   int get scape => pattern == 29
       ? 0
+      : pattern == 27
+      ? (speed == 1 ? 100 + variant : 0) // 気持ちいい世界：動きに合った音（速さを変えたときは静かな和音）
       : pattern == 28
       ? _lureScapes[variant]
-      : pattern == 27
-      ? 0
       : pattern == 26
       ? _grossScapes[variant]
       : pattern == 25
