@@ -40,6 +40,11 @@ const List<PatternInfo> patternList = [
   PatternInfo('没入の旅', 14),
   PatternInfo('極彩色の渦', 15),
   PatternInfo('やすらぎの景色', 16),
+  PatternInfo('目が回る世界', 17),
+  PatternInfo('気持ち悪い世界', 18),
+  PatternInfo('気持ちいい世界', 19),
+  PatternInfo('引き込まれる世界', 20),
+  PatternInfo('引き込まれて気持ちいい', 21),
 ];
 
 // ───────────── マンデルブロ集合の行き先（名所）と配色 ─────────────
@@ -284,6 +289,66 @@ class Drift extends ChangeNotifier {
   ];
   static const List<int> _calmScapes = [4, 2, 5, 0, 1, 0];
 
+  static const List<String> dizzyNames = ['蛇の回転', '浮き上がる円', '催眠スパイラル', '落ちていく渦', '回る市松の部屋', 'ねじれるトンネル', 'ドロステのらせん', '無限らせん階段'];
+  static const List<String> _dizzyDescs = [
+    '止まっているのに、目の端で円がぐるぐる回って見える錯視',
+    '真ん中の円が、ふわふわ浮いて揺れて見える錯視（大内錯視）',
+    '内と外で逆向きに回るらせん',
+    '色の渦の底へ、どこまでも落ちていく',
+    '市松模様の部屋ごと、体が転がる感じ',
+    'ねじれながら回る筒の中を進む',
+    '絵の中に同じ絵が、らせん状にどこまでも続く',
+    '下りても下りても終わらない、らせん階段',
+  ];
+  static const List<int> _dizzyScapes = [0, 0, 3, 3, 2, 3, 0, 2];
+
+  static const List<String> grossNames = ['ハスの実の穴', 'びっしり並んだ粒', '脈打つ血管', 'うねるミミズ', '広がる粘菌', 'こちらを見る目', '溶ける壁紙', 'ずれる映像'];
+  static const List<String> _grossDescs = [
+    '肉のような面に、穴がびっしり。息をするように広がり縮む',
+    'つやのある粒が、てんでばらばらに震える',
+    '心臓の鼓動に合わせて、血管が太く脈打つ',
+    'ぬめっとした体が、絡まり合ってうねる',
+    '黄色い網が、じわじわ伸びて枝分かれする',
+    'あちこちの目が、同じところを見つめてまばたきする',
+    '花柄の壁紙が、下へ下へと垂れていく',
+    '横にずれ、色がにじみ、じわじわ乱れていく',
+  ];
+  static const List<int> _grossScapes = [2, 2, 2, 2, 2, 2, 0, 3];
+
+  static const List<String> satisNames = ['振り子の波', '色の棒の並び替え', '歯車のかみ合い', '砂を切る', 'ぷるぷるの玉', '転がる玉', 'ドミノ倒し', '点の波'];
+  static const List<String> lureNames = ['迫る光の玉', '無限ズーム', '見つめる大きな目', '闇に光る目', 'ひびが走るガラス玉', 'あふれる直前のコップ', 'ふくらむ風船'];
+  static const List<String> _lureDescs = [
+    '宇宙の奥から光の玉が迫り、その中へ吸い込まれる',
+    '銀河→惑星→葉→細胞→原子→また銀河と、どこまでも小さな世界へ',
+    '大きな目が、こちらをじっと見つめてまばたきする',
+    '暗闇のあちこちで、光る目がひらいてはとじる',
+    'ガラス玉にひびが広がり、ゆっくり砕けて、また元に戻る',
+    '水がふちより上に盛り上がり、やがて一滴こぼれる',
+    '風船がふくらみ、ふるえて、空へ飛んでいく',
+  ];
+  static const List<int> _lureScapes = [3, 3, 2, 2, 0, 0, 1];
+
+  static const List<String> comboNames = ['光の玉→点の波', '見つめる目→歯車', 'ガラス玉→色の棒', 'こぼれる一滴→転がる玉', '風船→ぷるぷるの玉', '無限ズーム→振り子の波'];
+  static const List<String> _comboDescs = [
+    '迫ってきた光の玉の中へ入ると、点の波の世界',
+    '見つめる目の瞳の奥で、歯車がかみ合って回っている',
+    'ひびの入ったガラス玉の中で、色の棒が並び替わっている',
+    'コップからこぼれた一滴の中を、玉が転がっている',
+    'ふくらんだ風船の中で、ぷるぷるの玉がつぶれては戻る',
+    '銀河へのズームの先で、振り子が波を描いている',
+  ];
+
+  static const List<String> _satisDescs = [
+    'ずれていた振り子が、60秒ごとに一列にそろう',
+    'ばらばらの色の棒が、小さい順に1本ずつ並ぶ',
+    '大きさの違う歯車が、ぴったりかみ合って回る',
+    '色の層の砂のかたまりを、ナイフがさくっと切る',
+    'ぷるぷるの玉を板でむにゅっとつぶすと、ぷるんと戻る',
+    '玉がレールを転がり、次のレールへコトンと落ちる',
+    '3列のドミノが折り返しながら倒れ、すっと起き上がる',
+    '点がくるくる回って、つなぎ目のない波になる',
+  ];
+
   static const List<String> _psyDescs = [
     '赤と青緑が、ぶつかり合いながら渦を巻く',
     '青と橙が、流れの中で入れ替わる',
@@ -334,13 +399,13 @@ class Drift extends ChangeNotifier {
 
   /// 種類を持つ模様（万華鏡・宝石の城・没入の旅・極彩色の渦）の、種類の名前の一覧
   static List<String> namesFor(int pat) =>
-      pat == 16 ? castleNames : (pat == 22 ? journeyNames : (pat == 23 ? psyNames : (pat == 24 ? calmNames : kNames)));
-  bool get hasVariants => pattern == 11 || pattern == 16 || pattern == 22 || pattern == 23 || pattern == 24;
+      pat == 16 ? castleNames : (pat == 22 ? journeyNames : (pat == 23 ? psyNames : (pat == 24 ? calmNames : (pat == 25 ? dizzyNames : (pat == 26 ? grossNames : (pat == 27 ? satisNames : (pat == 28 ? lureNames : (pat == 29 ? comboNames : kNames))))))));
+  bool get hasVariants => pattern == 11 || pattern == 16 || pattern == 22 || pattern == 23 || pattern == 24 || pattern == 25 || pattern == 26 || pattern == 27 || pattern == 28 || pattern == 29;
 
   /// 種類が切り替わるまでの秒数（やすらぎの景色はゆっくり）
-  double get _vPeriod => pattern == 24 ? 90.0 : 30.0;
+  double get _vPeriod => pattern == 24 ? 90.0 : (pattern == 29 ? 42.0 : (pattern >= 25 ? 45.0 : 30.0));
 
-  final Map<int, int> _vStart = {11: 0, 16: 0, 22: 0, 23: 0, 24: 0};
+  final Map<int, int> _vStart = {11: 0, 16: 0, 22: 0, 23: 0, 24: 0, 25: 0, 26: 0, 27: 0, 28: 0, 29: 0};
   int _vNext = -1;
   double _kTime = 0; // 種類を切り替えるための時計（「ずっと見る」の間は止まる）
   bool kHold = false; // 同じ種類をずっと見る
@@ -390,7 +455,17 @@ class Drift extends ChangeNotifier {
   void toggleTilt() => tiltOn = !tiltOn;
 
   /// 模様に合う環境音（0=静かな和音 1=風 2=洞窟 3=ワープ 4=たき火 5=雨）
-  int get scape => pattern == 24
+  int get scape => pattern == 29
+      ? 0
+      : pattern == 28
+      ? _lureScapes[variant]
+      : pattern == 27
+      ? 0
+      : pattern == 26
+      ? _grossScapes[variant]
+      : pattern == 25
+      ? _dizzyScapes[variant]
+      : pattern == 24
       ? _calmScapes[variant]
       : pattern == 22
       ? _journeyScapes[variant]
@@ -450,8 +525,9 @@ class Drift extends ChangeNotifier {
       logS = math.log(kWide);
       _newSeg(true);
     }
-    if (i == 11 || i == 16 || i == 22 || i == 23 || i == 24) {
+    if (i == 11 || i == 16 || i == 22 || i == 23 || i == 24 || i == 25 || i == 26 || i == 27 || i == 28 || i == 29) {
       _kTime = 0;
+      _lastVar = -1;
       if (_vNext >= 0) {
         _vStart[i] = _vNext;
         _vNext = -1;
@@ -464,7 +540,18 @@ class Drift extends ChangeNotifier {
     cpu[i]?.reset();
   }
 
+  /// 種類が切り替わったときの時刻（引き込まれて気持ちいい：種類ごとに必ず始めから見せるため）
+  double varStart = 0;
+  int _lastVar = -1;
+
+  /// GPUへ送る「見回す」の値。引き込まれる世界では時刻のずれとして使う
+  double get lookUniformX => pattern == 29 ? varStart : (pattern == 28 ? 0.0 : lookX);
+
   void tick(double raw) {
+    if (pattern == 29 && variant != _lastVar) {
+      _lastVar = variant;
+      varStart = ptime;
+    }
     raw = math.min(0.1, math.max(0.0, raw));
     if (raw > 0) {
       _avgMs = _avgMs * 0.92 + raw * 1000 * 0.08;
@@ -512,7 +599,7 @@ class Drift extends ChangeNotifier {
     lookY += (ty - lookY) * f;
     if (autoCycle && _pending < 0 && !(hasVariants && kHold)) {
       _cycleTime += dt;
-      if (_cycleTime > (pattern == 0 ? 56 : (pattern == 11 ? 150 : (pattern == 16 ? 120 : (pattern == 22 || pattern == 23 ? 150 : (pattern == 24 ? 540 : 45)))))) {
+      if (_cycleTime > (pattern == 0 ? 56 : (pattern == 11 ? 150 : (pattern == 16 ? 120 : (pattern == 22 || pattern == 23 ? 150 : (pattern == 24 ? 540 : (pattern >= 25 ? 360 : 45))))))) {
         requestPattern((pattern + 1) % patternList.length);
       }
     }
@@ -608,6 +695,11 @@ class Drift extends ChangeNotifier {
     if (pattern == 22) return '没入の旅：${journeyNames[variant]}';
     if (pattern == 23) return '極彩色の渦：${psyNames[variant]}';
     if (pattern == 24) return 'やすらぎの景色：${calmNames[variant]}';
+    if (pattern == 25) return '目が回る世界：${dizzyNames[variant]}';
+    if (pattern == 26) return '気持ち悪い世界：${grossNames[variant]}';
+    if (pattern == 27) return '気持ちいい世界：${satisNames[variant]}';
+    if (pattern == 28) return '引き込まれる世界：${lureNames[variant]}';
+    if (pattern == 29) return '引き込まれて気持ちいい：${comboNames[variant]}';
     return info.name;
   }
 
@@ -635,6 +727,18 @@ class Drift extends ChangeNotifier {
         return '薄い膜に光が干渉して、虹色が流れる';
       case 23:
         return '${_psyDescs[variant]}（${variant + 1}/${psyNames.length}）${kHold ? '・ずっと表示中' : ''}';
+      case 29:
+        return '${_comboDescs[variant]}（${variant + 1}/${comboNames.length}）${kHold ? '・ずっと表示中' : ''}';
+      case 28:
+        return '${_lureDescs[variant]}（${variant + 1}/${lureNames.length}）${kHold ? '・ずっと表示中' : ''}';
+      case 27:
+        return '${_satisDescs[variant]}（${variant + 1}/${satisNames.length}）${kHold ? '・ずっと表示中' : ''}';
+      case 26:
+        if (ptime < 12) return '⚠ 気味の悪い映像です（びっしり並んだ穴や目など）。苦手な人は、すぐにほかの模様に変えてください';
+        return '${_grossDescs[variant]}（${variant + 1}/${grossNames.length}）${kHold ? '・ずっと表示中' : ''}';
+      case 25:
+        if (ptime < 12) return '⚠ 目が回る映像です。気分が悪くなったら、すぐにほかの模様に変えてください';
+        return '${_dizzyDescs[variant]}（${variant + 1}/${dizzyNames.length}）${kHold ? '・ずっと表示中' : ''}';
       case 24:
         return '${_calmDescs[variant]}（${variant + 1}/${calmNames.length}）${kHold ? '・ずっと表示中' : ''}';
       case 22:

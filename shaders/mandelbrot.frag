@@ -1716,6 +1716,1204 @@ vec3 calm(vec2 p) {
   return lavaLamp(p);
 }
 
+// ═══════ 目が回る世界 8種類（uVar：0=蛇の回転 1=浮き上がる円 2=催眠スパイラル 3=落ちていく渦
+//                              4=回る市松の部屋 5=ねじれるトンネル 6=ドロステのらせん 7=無限らせん階段） ═══════
+// 点滅はさせない。明暗の入れ替わりは1秒に3回より遅くなるよう、動く速さをおさえている。
+
+const float DZ_PI = 3.14159265;
+
+// やわらかい縞（0〜1）：縞の境目を少しぼかして、ちらつきを防ぐ
+float dzStripe(float x, float soft) {
+  return smoothstep(0.5 - soft, 0.5 + soft, abs(fract(x) - 0.5) * 2.0);
+}
+
+float dzCheck(vec2 q, float soft) {
+  vec2 s = vec2(dzStripe(q.x * 0.5 + 0.25, soft), dzStripe(q.y * 0.5 + 0.25, soft));
+  return s.x * s.y + (1.0 - s.x) * (1.0 - s.y);
+}
+
+// ── 0：蛇の回転（北岡明佳さんの錯視の仕組み：黒→青→白→黄の並びが、目の端で回って見える） ──
+vec3 dzSnakes(vec2 p) {
+  float t = uTime;
+  vec2 q = p * 1.15 + vec2(t * 0.015, t * 0.01);
+  vec2 cell = floor(q);
+  vec2 f = fract(q) - 0.5;
+  float r = length(f);
+  vec3 col = vec3(0.45, 0.55, 0.35);
+  if (r < 0.48) {
+    float ring = floor(r / 0.48 * 5.0);
+    float dir = mod(cell.x + cell.y + ring, 2.0) < 0.5 ? 1.0 : -1.0;
+    float n = 6.0 + ring * 4.0;
+    float a = atan(f.y, f.x) / (2.0 * DZ_PI) * n * dir;
+    float s = fract(a);
+    vec3 c = s < 0.3 ? vec3(0.0) : (s < 0.5 ? vec3(0.1, 0.25, 0.85) : (s < 0.8 ? vec3(1.0) : vec3(0.95, 0.85, 0.1)));
+    float ringEdge = smoothstep(0.0, 0.012, abs(fract(r / 0.48 * 5.0) - 0.5) * 0.48 / 5.0 * 2.0 - 0.004);
+    col = mix(vec3(0.35, 0.42, 0.28), c, ringEdge);
+  }
+  return col;
+}
+
+// ── 1：浮き上がる円（大内錯視：縦と横の市松の違いで、円が浮いて揺れて見える） ──
+vec3 dzOuchi(vec2 p) {
+  float t = uTime;
+  vec2 c = 0.25 * vec2(sin(t * 0.21), cos(t * 0.17));
+  float inner = smoothstep(0.43, 0.45, length(p - c));
+  vec2 qa = p * vec2(5.0, 20.0);              // 外：横長の長方形
+  vec2 qb = (p - c) * vec2(20.0, 5.0);        // 内：縦長の長方形
+  float a = dzCheck(qa, 0.04);
+  float b = dzCheck(qb, 0.04);
+  float v = mix(b, a, inner);
+  return mix(vec3(0.05, 0.05, 0.08), vec3(0.95, 0.93, 0.85), v);
+}
+
+// ── 2：催眠スパイラル（内と外で逆向きに回る） ──
+vec3 dzHypno(vec2 p) {
+  float t = uTime;
+  float r = length(p) + 1e-4;
+  float a = atan(p.y, p.x) / (2.0 * DZ_PI);
+  float dir = r < 0.45 ? -1.0 : 1.0;
+  float s = 2.0 * a + 1.6 * log(r) * dir - t * 0.35 * dir;
+  float v = 0.5 + 0.5 * cos(s * 2.0 * DZ_PI);
+  vec3 c1 = hsv2rgb(vec3(fract(0.75 + t * 0.01), 0.7, 0.35));
+  vec3 c2 = hsv2rgb(vec3(fract(0.15 + t * 0.01), 0.25, 1.0));
+  vec3 col = mix(c1, c2, smoothstep(0.25, 0.75, v));
+  col *= smoothstep(0.0, 0.08, abs(r - 0.45)) * 0.3 + 0.7;
+  return col * smoothstep(0.0, 0.05, r);
+}
+
+// ── 3：落ちていく渦 ──
+vec3 dzVortex(vec2 p) {
+  float t = uTime;
+  float r = length(p) + 1e-3;
+  float a = atan(p.y, p.x);
+  float depth = 0.6 / r + t * 0.9;
+  float twist = a + depth * 0.9 + t * 0.25;
+  float band = smoothstep(0.35, 0.65, 0.5 + 0.5 * cos(twist * 3.0));
+  float ring = smoothstep(0.0, 0.08, abs(fract(depth * 0.5) - 0.5) - 0.02);
+  vec3 c1 = hsv2rgb(vec3(fract(depth * 0.05 + 0.55), 0.7, 1.0));
+  vec3 c2 = hsv2rgb(vec3(fract(depth * 0.05 + 0.05), 0.8, 0.45));
+  vec3 col = mix(c2, c1, band) * (0.35 + 0.65 * ring);
+  col *= smoothstep(0.02, 0.35, r);                 // 奥は暗く
+  col += vec3(0.6, 0.8, 1.0) * exp(-r * 18.0) * 0.4; // 渦の底の光
+  return col;
+}
+
+// ── 4：回る市松の部屋（体ごと部屋が転がる感じ） ──
+vec3 dzRoom(vec2 p) {
+  float t = uTime;
+  vec3 d = normalize(vec3(p, 1.3));
+  float roll = t * 0.18 + 0.6 * sin(t * 0.13);
+  float yaw = t * 0.11;
+  float pitch = 0.45 * sin(t * 0.09);
+  d.xy = rot2(d.xy, roll);
+  d.yz = rot2(d.yz, pitch);
+  d.xz = rot2(d.xz, yaw);
+  vec3 o = vec3(0.3 * sin(t * 0.23), 0.25 * sin(t * 0.17), 0.3 * cos(t * 0.19));
+  vec3 tt = (sign(d) - o) / d;
+  float tm = min(tt.x, min(tt.y, tt.z));
+  vec3 h = o + d * tm;
+  vec2 uv = vec2(0.0);
+  float face = 0.0;
+  if (tm == tt.x) { uv = h.yz; face = d.x > 0.0 ? 0.0 : 1.0; }
+  else if (tm == tt.y) { uv = h.xz; face = d.y > 0.0 ? 2.0 : 3.0; }
+  else { uv = h.xy; face = d.z > 0.0 ? 4.0 : 5.0; }
+  float ch = dzCheck(uv * 3.0, 0.06 * tm);
+  vec3 fc = hsv2rgb(vec3(fract(face / 6.0 + t * 0.005), 0.55, 1.0));
+  vec3 col = mix(fc * 0.15, fc, ch);
+  return col * (1.1 / (0.6 + tm * 0.5));
+}
+
+// ── 5：ねじれるトンネル ──
+vec3 dzTunnel(vec2 p) {
+  float t = uTime;
+  vec3 d = normalize(vec3(p, 1.2));
+  d.xy = rot2(d.xy, 1.2 * sin(t * 0.15) + t * 0.1);
+  float k = 1.0 / max(length(d.xy), 1e-3);
+  float z = t * 1.1 + k * d.z;
+  float a = atan(d.y, d.x) + 0.35 * z + 0.8 * sin(z * 0.3 + t * 0.2);
+  float ch = dzCheck(vec2(z * 1.0, a * 8.0 / (2.0 * DZ_PI) * 2.0), 0.05 + 0.02 * k);
+  vec3 c1 = hsv2rgb(vec3(fract(z * 0.02 + 0.08), 0.7, 1.0));
+  vec3 c2 = hsv2rgb(vec3(fract(z * 0.02 + 0.58), 0.7, 0.35));
+  vec3 col = mix(c2, c1, ch);
+  return col * exp(-k * d.z * 0.12) * 1.1;
+}
+
+// ── 6：ドロステのらせん（絵の中に同じ絵がらせん状に続く） ──
+vec3 dzPicture(vec2 z) {
+  // 額縁の付いた絵：外枠・内枠・その間の市松の床
+  float q = max(abs(z.x), abs(z.y));
+  vec3 floorC = mix(vec3(0.12, 0.2, 0.45), vec3(0.95, 0.9, 0.75), dzCheck(z * 9.0, 0.06));
+  float a = atan(z.y, z.x);
+  floorC *= 0.8 + 0.2 * cos(a * 4.0);
+  vec3 wood = vec3(0.55, 0.32, 0.12) * (0.8 + 0.2 * sin(q * 120.0));
+  vec3 gold = vec3(0.95, 0.75, 0.3);
+  vec3 col = floorC;
+  col = mix(col, wood, smoothstep(0.86, 0.87, q) * smoothstep(1.01, 1.0, q));
+  col = mix(col, gold, smoothstep(0.003, 0.0, abs(q - 0.865)));
+  col = mix(col, wood, smoothstep(0.215, 0.225, q) * smoothstep(0.26, 0.25, q));
+  col = mix(col, gold, smoothstep(0.003, 0.0, abs(q - 0.252)));
+  return col;
+}
+
+vec3 dzDroste(vec2 p) {
+  float t = uTime;
+  float r1 = 0.25, r2 = 1.0;
+  float L = log(r2 / r1);
+  vec2 w = vec2(log(length(p) + 1e-5), atan(p.y, p.x));
+  float ang = atan(L / (2.0 * DZ_PI));
+  w = cmul(w, vec2(cos(ang), sin(ang)) * cos(ang));
+  w.x = mod(w.x - t * 0.12, L);
+  vec2 z = exp(w.x) * vec2(cos(w.y), sin(w.y)) * r1;
+  return dzPicture(z);
+}
+
+// ── 7：無限らせん階段（下りても下りても終わらない） ──
+vec3 dzStairs(vec2 p) {
+  float t = uTime;
+  float r = length(p) + 1e-4;
+  float u = log(r) + t * 0.10;                 // 奥へ下りていく
+  float a = atan(p.y, p.x) / (2.0 * DZ_PI) + 0.5;
+  float N = 16.0;                              // 1周の段数
+  float D = 1.1;                               // 1周で下りる深さ（見た目の大きさの変化）
+  float j = floor(a * N);                      // 何段目か（角度）
+  float g = fract(a * N);                      // 段の中の位置
+  float v = (u + j * D / N) / D;               // 段ごとに少しずつ深くなる
+  float m = floor(v);
+  float fv = fract(v);
+  float idx = m * N - j;                       // 通し番号
+  vec3 c = hsv2rgb(vec3(fract(idx * 0.011 + 0.08), 0.35, 0.95));
+  // 踏み面
+  vec3 tread = c * (0.55 + 0.45 * smoothstep(0.0, 0.5, fv));
+  tread = mix(tread, c * 0.3, smoothstep(0.10, 0.03, g));          // 次の段との段差の影
+  tread = mix(tread, vec3(0.95, 0.9, 0.8), smoothstep(0.012, 0.0, abs(fv - 0.52)) * 0.6);   // 段の縁
+  // 吹き抜けの壁と手すりの柱
+  vec3 wall = vec3(0.12, 0.1, 0.16) * (0.6 + 0.4 * fv);
+  wall += vec3(0.5, 0.4, 0.3) * smoothstep(0.1, 0.0, abs(fract(a * N * 2.0) - 0.5) - 0.38) * smoothstep(0.55, 0.75, fv) * 0.5;
+  vec3 col = mix(tread, wall, smoothstep(0.53, 0.56, fv));
+  col *= smoothstep(0.0, 0.3, r);              // 奥は暗い
+  return col;
+}
+
+vec3 dizzy(vec2 p) {
+  if (uVar < 0.5) return dzSnakes(p);
+  if (uVar < 1.5) return dzOuchi(p);
+  if (uVar < 2.5) return dzHypno(p);
+  if (uVar < 3.5) return dzVortex(p);
+  if (uVar < 4.5) return dzRoom(p);
+  if (uVar < 5.5) return dzTunnel(p);
+  if (uVar < 6.5) return dzDroste(p);
+  return dzStairs(p);
+}
+
+// ═══════ 気持ち悪い世界 8種類（uVar：0=ハスの実の穴 1=びっしり並んだ粒 2=脈打つ血管 3=うねるミミズ
+//                                4=広がる粘菌 5=こちらを見る目 6=溶ける壁紙 7=ずれる映像） ═══════
+// 点滅はさせない。動きはゆっくり、じわじわ。
+
+// 細胞の距離：x=いちばん近い点まで y=2番目 z=いちばん近い点の番号
+vec3 grCell(vec2 q, float wob) {
+  vec2 i = floor(q);
+  vec2 f = fract(q);
+  float d1 = 9.0, d2 = 9.0, id = 0.0;
+  for (int y = -1; y <= 1; y++) {
+    for (int x = -1; x <= 1; x++) {
+      vec2 g = vec2(float(x), float(y));
+      vec2 h = hash2(i + g);
+      vec2 o = g + 0.5 + 0.35 * sin(6.2831 * h + wob * (0.5 + h)) - f;
+      float d = length(o);
+      if (d < d1) { d2 = d1; d1 = d; id = dot(i + g, vec2(7.13, 157.7)); }
+      else if (d < d2) { d2 = d; }
+    }
+  }
+  return vec3(d1, d2, id);
+}
+
+vec3 grFlesh(vec2 p, float t) {
+  float n = fbm(p * 3.0 + vec2(t * 0.02, 0.0));
+  float m = fbm(p * 11.0 - vec2(0.0, t * 0.03));
+  vec3 c = mix(vec3(0.55, 0.28, 0.22), vec3(0.85, 0.55, 0.45), n);
+  c = mix(c, vec3(0.6, 0.18, 0.2), smoothstep(0.55, 0.8, m) * 0.5);
+  return c;
+}
+
+// ── 0：ハスの実の穴（息をするように、穴がゆっくり広がり縮む） ──
+vec3 grLotus(vec2 p) {
+  float t = uTime;
+  vec2 q = p * 4.5 + vec2(t * 0.02, 0.0);
+  vec3 c = grCell(q, t * 0.3);
+  float h1 = hash(c.z);
+  float rad = (0.16 + 0.16 * h1) * (0.9 + 0.12 * sin(t * 0.6 + h1 * 20.0));
+  vec3 col = grFlesh(p, t);
+  // 穴のふちの盛り上がり
+  float rim = smoothstep(rad + 0.12, rad, c.x) * smoothstep(rad - 0.02, rad + 0.02, c.x);
+  col = mix(col, col * 1.25 + vec3(0.08, 0.04, 0.02), rim);
+  // 穴の中（奥ほど暗く、ときどき中に何かが光る）
+  float hole = smoothstep(rad, rad - 0.03, c.x);
+  float depth = c.x / rad;
+  vec3 inner = mix(vec3(0.02, 0.0, 0.0), vec3(0.25, 0.08, 0.06), depth * depth);
+  float seed = step(0.62, h1) * smoothstep(0.55, 0.25, depth);
+  inner = mix(inner, vec3(0.65, 0.6, 0.35) * (0.6 + 0.4 * depth), seed * (0.5 + 0.5 * sin(t * 0.4 + h1 * 30.0)));
+  col = mix(col, inner, hole);
+  // 細胞のすき間の溝
+  col *= 0.75 + 0.25 * smoothstep(0.0, 0.12, c.y - c.x);
+  return col;
+}
+
+// ── 1：びっしり並んだ粒（つやのある粒が、てんでばらばらに震える） ──
+vec3 grEggs(vec2 p) {
+  float t = uTime;
+  vec3 col = vec3(0.18, 0.1, 0.08);
+  for (int k = 0; k < 2; k++) {
+    float fk = float(k);
+    vec2 q = p * (6.0 + fk * 4.0) + fk * 13.7;
+    vec3 c = grCell(q, t * (0.6 + fk * 0.3));
+    float h1 = hash(c.z + fk);
+    float rad = 0.30 + 0.12 * h1 + 0.03 * sin(t * (1.0 + h1 * 2.0) + h1 * 40.0);
+    float d = c.x / rad;
+    float egg = smoothstep(1.0, 0.92, d);
+    // 粒の丸みとつや
+    vec3 base = mix(vec3(0.85, 0.78, 0.55), vec3(0.75, 0.55, 0.6), h1);
+    vec3 e = base * (0.45 + 0.55 * sqrt(sat01(1.0 - d * d)));
+    e += vec3(0.9) * smoothstep(0.12, 0.0, abs(d - 0.42)) * 0.35;   // つやの輪
+    // 中の黒い点
+    e = mix(e, vec3(0.05, 0.03, 0.03), smoothstep(0.22, 0.15, d) * step(0.4, h1));
+    col = mix(col, e, egg * (1.0 - fk * 0.35));
+  }
+  return col;
+}
+
+// ── 2：脈打つ血管 ──
+vec3 grVeins(vec2 p) {
+  float t = uTime;
+  float beat = pow(0.5 + 0.5 * sin(t * 2.3), 6.0) + 0.6 * pow(0.5 + 0.5 * sin(t * 2.3 - 0.9), 10.0);
+  vec2 q = p * 2.4;
+  q += 0.15 * vec2(fbm(q * 1.5 + t * 0.05), fbm(q * 1.5 - t * 0.04 + 3.0));
+  q *= 1.0 + 0.015 * beat;
+  vec3 col = mix(vec3(0.55, 0.22, 0.22), vec3(0.8, 0.45, 0.4), fbm(p * 4.0));
+  float vein = 0.0;
+  float amp = 1.0;
+  for (int k = 0; k < 4; k++) {
+    float fk = float(k);
+    vec2 qq = q * (1.0 + fk * 1.3) + fk * 5.1;
+    float n = abs(fbm(qq) - 0.5);
+    float w = 0.06 / (1.0 + fk * 0.6) * (1.0 + 0.4 * beat);
+    vein = max(vein, smoothstep(w, 0.0, n) * amp);
+    amp *= 0.75;
+  }
+  vec3 vc = mix(vec3(0.25, 0.02, 0.06), vec3(0.6, 0.0, 0.08), beat);
+  col = mix(col, vc, vein);
+  col *= 0.9 + 0.1 * beat;
+  return col;
+}
+
+// ── 3：うねるミミズ ──
+vec3 grWorms(vec2 p) {
+  float t = uTime;
+  vec2 q = p * 1.3;
+  vec2 w = vec2(fbm(q * 1.2 + vec2(0.0, t * 0.08)), fbm(q * 1.2 + vec2(5.2, -t * 0.07)));
+  vec2 r = q + 1.6 * (w - 0.5);
+  float s = fbm(r * 2.0 + t * 0.03) * 12.0;
+  float body = 1.0 - abs(fract(s) - 0.5) * 2.0;          // 0=すき間 1=体の真ん中
+  float worm = smoothstep(0.25, 0.55, body);
+  // 体の節（体に沿ってゆっくり流れる）
+  float seg = 0.5 + 0.5 * sin(dot(r, vec2(23.0, 17.0)) + fbm(r * 3.0) * 20.0 - t * 1.2);
+  vec3 c = mix(vec3(0.75, 0.42, 0.42), vec3(0.95, 0.65, 0.6), seg * 0.6);
+  c *= 0.45 + 0.55 * body;
+  c += vec3(0.9, 0.8, 0.8) * smoothstep(0.85, 1.0, body) * 0.25;   // ぬめりのつや
+  vec3 col = mix(vec3(0.12, 0.07, 0.05), c, worm);
+  return col;
+}
+
+// ── 4：広がる粘菌（黄色い網が、じわじわ伸びて枝分かれする） ──
+vec3 grSlime(vec2 p) {
+  float t = uTime;
+  float grow = 0.5 + 0.5 * sin(t * 0.05);
+  vec3 col = mix(vec3(0.16, 0.12, 0.08), vec3(0.25, 0.2, 0.12), fbm(p * 6.0));
+  float net = 0.0;
+  vec2 q = p * 2.2;
+  for (int k = 0; k < 3; k++) {
+    float fk = float(k);
+    vec2 qq = q * (1.0 + fk * 1.7) + vec2(t * 0.01 * (fk + 1.0), fk * 3.3);
+    vec3 c = grCell(qq, t * 0.08 + fk);
+    float edge = c.y - c.x;                               // 細胞の境目に網ができる
+    float reach = smoothstep(0.2 + 0.6 * grow, 0.0, length(p) * (0.4 + 0.3 * fk) + hash(c.z) * 0.3 - 0.2);
+    net = max(net, smoothstep(0.08 / (1.0 + fk), 0.0, edge) * reach * (1.0 - fk * 0.2));
+  }
+  float blob = smoothstep(0.55, 0.85, fbm(p * 3.0 + t * 0.02)) * grow;
+  float m = max(net, blob * 0.8);
+  vec3 slime = mix(vec3(0.85, 0.65, 0.05), vec3(1.0, 0.9, 0.35), fbm(p * 9.0 - t * 0.05));
+  col = mix(col, slime, m);
+  col += vec3(1.0, 0.95, 0.6) * pow(m, 4.0) * 0.2;
+  return col;
+}
+
+// ── 5：こちらを見る目 ──
+vec3 grEyes(vec2 p) {
+  float t = uTime;
+  vec3 col = grFlesh(p, t) * 0.8;
+  vec2 look = vec2(0.6 * sin(t * 0.21), 0.5 * sin(t * 0.17 + 1.0));   // みんなが見る点
+  vec2 q = p * 2.4;
+  vec3 c = grCell(q, 0.0);
+  vec2 i = floor(q);
+  // いちばん近い目の中心を探す
+  vec2 best = vec2(0.0);
+  float bd = 9.0;
+  float bid = 0.0;
+  for (int y = -1; y <= 1; y++) {
+    for (int x = -1; x <= 1; x++) {
+      vec2 g = i + vec2(float(x), float(y));
+      vec2 h = hash2(g);
+      vec2 ctr = g + 0.5 + 0.3 * (h - 0.5);
+      float d = length(q - ctr);
+      if (d < bd) { bd = d; best = ctr; bid = dot(g, vec2(3.1, 71.7)); }
+    }
+  }
+  float h1 = hash(bid);
+  float size = 0.22 + 0.14 * h1;
+  vec2 e = (q - best) / size;
+  // まばたき（ときどき、ゆっくり閉じる）
+  float bl = fract(t * (0.06 + 0.04 * h1) + h1);
+  float open = 1.0 - smoothstep(0.0, 0.03, bl) * smoothstep(0.08, 0.05, bl);
+  open *= smoothstep(0.0, 0.5, sin(t * 0.03 + h1 * 6.28) + 0.8);       // 開いたり閉じたり
+  float lid = 0.62 * open;
+  float eyeShape = abs(e.y) - lid * (1.0 - e.x * e.x);
+  float inEye = smoothstep(0.05, -0.05, eyeShape) * step(abs(e.x), 1.0);
+  // 視線
+  vec2 dir = look * 2.4 - best;
+  vec2 pupilC = 0.38 * dir / (length(dir) + 1.0);
+  vec2 pe = e - pupilC;
+  vec3 eye = vec3(0.92, 0.88, 0.82) - vec3(0.0, 0.25, 0.25) * smoothstep(0.4, 1.0, length(e)) ;
+  float iris = smoothstep(0.36, 0.33, length(pe));
+  vec3 irisC = hsv2rgb(vec3(fract(0.05 + h1 * 0.6), 0.6, 0.55)) * (0.6 + 0.4 * fbm(pe * 9.0));
+  eye = mix(eye, irisC, iris);
+  eye = mix(eye, vec3(0.02), smoothstep(0.16, 0.13, length(pe)));
+  eye += vec3(1.0) * smoothstep(0.06, 0.0, length(pe - vec2(-0.1, 0.1))) * 0.8;
+  // まぶたのしわ
+  float lidLine = smoothstep(0.08, 0.0, abs(eyeShape)) * step(abs(e.x), 1.05);
+  col = mix(col, col * 0.55, smoothstep(1.3, 0.8, length(e * vec2(0.8, 1.4))) * 0.5);
+  col = mix(col, eye, inEye);
+  col = mix(col, vec3(0.25, 0.1, 0.08), lidLine * 0.8);
+  return col;
+}
+
+// ── 6：溶ける壁紙（花柄の壁紙が、下へ下へと垂れていく） ──
+vec3 grMelt(vec2 p) {
+  float t = uTime;
+  vec2 q = p;
+  float col1 = floor(q.x * 9.0);
+  float drip = hash(col1) * 0.6 + 0.4;
+  float n = fbm(vec2(q.x * 4.0, t * 0.05));
+  float sag = (t * 0.04 * drip + n * 0.5) * smoothstep(1.2, -1.0, q.y);
+  q.y += sag;
+  q.x += 0.05 * sin(q.y * 3.0 + t * 0.2) * smoothstep(0.5, -1.0, p.y);
+  // 壁紙の柄：ひし形の格子と小さな花
+  vec2 g = q * 3.0;
+  vec2 cell = fract(g) - 0.5;
+  float dia = abs(cell.x) + abs(cell.y);
+  float a = atan(cell.y, cell.x);
+  float petal = length(cell) - (0.18 + 0.06 * cos(a * 5.0));
+  vec3 paper = vec3(0.78, 0.74, 0.6);
+  vec3 c = paper;
+  c = mix(c, vec3(0.35, 0.45, 0.3), smoothstep(0.03, 0.0, abs(dia - 0.5)));
+  c = mix(c, vec3(0.6, 0.22, 0.25), smoothstep(0.02, -0.02, petal));
+  c = mix(c, vec3(0.9, 0.75, 0.3), smoothstep(0.06, 0.03, length(cell)));
+  // 垂れたところの筋とよごれ
+  float streak = smoothstep(0.0, 0.6, sag) * (0.5 + 0.5 * fbm(vec2(p.x * 30.0, p.y * 2.0)));
+  c = mix(c, c * vec3(0.7, 0.62, 0.5), streak * 0.6);
+  c *= 0.85 + 0.15 * fbm(p * 8.0);
+  return c;
+}
+
+// ── 7：ずれる映像（横にずれ、色がにじみ、じわじわ乱れる。明るさは急に変えない） ──
+vec3 grGlitchSrc(vec2 q) {
+  float t = uTime;
+  vec2 g = q * 2.0;
+  float r = length(q);
+  float rings = 0.5 + 0.5 * cos(r * 18.0 - t * 0.5);
+  vec3 c = hsv2rgb(vec3(fract(0.55 + 0.25 * sin(q.x * 1.5 + q.y + t * 0.05)), 0.75, 0.85));
+  c = mix(c * 0.25, c, rings);
+  c = mix(c, vec3(0.95, 0.9, 0.8), smoothstep(0.31, 0.3, length(q - vec2(0.1 * sin(t * 0.2), 0.0))) * 0.8);
+  c = mix(c, vec3(0.9), smoothstep(0.02, 0.0, abs(fract(g.x) - 0.5) - 0.47) * 0.4);
+  c = mix(c, vec3(0.9), smoothstep(0.02, 0.0, abs(fract(g.y) - 0.5) - 0.47) * 0.4);
+  return c;
+}
+
+vec3 grGlitch(vec2 p) {
+  float t = uTime;
+  float band = floor(p.y * 14.0 + floor(t * 0.7) * 3.0);
+  float k = smoothstep(0.55, 0.95, vnoise(vec2(band * 0.37, t * 0.6)));
+  float shift = (hash(band + floor(t * 0.7)) - 0.5) * 0.5 * k;
+  vec2 q = p + vec2(shift + 0.02 * sin(p.y * 40.0 + t) * k, 0.0);
+  float ab = 0.012 + 0.04 * k;
+  vec3 col = vec3(grGlitchSrc(q + vec2(ab, 0.0)).r, grGlitchSrc(q).g, grGlitchSrc(q - vec2(ab, 0.0)).b);
+  col *= 0.92 + 0.08 * sin(p.y * 300.0);          // 走査線
+  col += (hash2(floor(p * 140.0) + floor(t * 2.0)).x - 0.5) * 0.06 * (0.3 + k);   // かすかなざらつき
+  return col;
+}
+
+vec3 gross(vec2 p) {
+  if (uVar < 0.5) return grLotus(p);
+  if (uVar < 1.5) return grEggs(p);
+  if (uVar < 2.5) return grVeins(p);
+  if (uVar < 3.5) return grWorms(p);
+  if (uVar < 4.5) return grSlime(p);
+  if (uVar < 5.5) return grEyes(p);
+  if (uVar < 6.5) return grMelt(p);
+  return grGlitch(p);
+}
+
+// ═══════ 気持ちいい世界 8種類（uVar：0=振り子の波 1=色の棒の並び替え 2=歯車のかみ合い 3=砂を切る
+//                                4=ぷるぷるの玉 5=転がる玉 6=ドミノ倒し 7=点の波） ═══════
+// どれも、始めに戻ったことが分からないループになるように作っている。
+
+const float ST_PI = 3.14159265;
+
+float stEase(float x) { x = sat01(x); return x * x * (3.0 - 2.0 * x); }
+
+float stSeg(vec2 p, vec2 a, vec2 b) {
+  vec2 pa = p - a, ba = b - a;
+  float h = sat01(dot(pa, ba) / dot(ba, ba));
+  return length(pa - ba * h);
+}
+
+vec3 stBg(vec2 p) {
+  return mix(vec3(0.05, 0.06, 0.09), vec3(0.13, 0.14, 0.19), sat01(p.y * 0.5 + 0.5));
+}
+
+// 光沢のある玉
+vec3 stBall(vec2 d, float r, vec3 c) {
+  float z = sqrt(sat01(1.0 - dot(d, d) / (r * r)));
+  vec3 n = vec3(d / r, z);
+  float dif = sat01(dot(n, normalize(vec3(-0.4, 0.6, 0.7))));
+  float spec = pow(sat01(dot(reflect(-normalize(vec3(-0.4, 0.6, 0.7)), n), vec3(0.0, 0.0, 1.0))), 30.0);
+  return c * (0.25 + 0.85 * dif) + vec3(1.0) * spec * 0.8;
+}
+
+// ── 0：振り子の波（60秒ごとに、全部が一列にそろう） ──
+vec3 stPendulum(vec2 p) {
+  float t = uTime;
+  vec3 col = stBg(p);
+  float N = 18.0;
+  float k0 = floor((p.y + 0.9) / 1.8 * N);
+  col += vec3(0.04) * smoothstep(0.004, 0.0, abs(p.x));          // 真ん中の線
+  for (int j = -1; j <= 1; j++) {
+    float k = clamp(k0 + float(j), 0.0, N - 1.0);
+    float y = -0.9 + (k + 0.5) * 1.8 / N;
+    float f = (30.0 + k) / 60.0;                                  // 1秒あたりの往復
+    float x = 0.42 * cos(2.0 * ST_PI * f * t);
+    vec3 c = hsv2rgb(vec3(fract(k / N * 0.8 + 0.55), 0.6, 1.0));
+    col += c * 0.05 * smoothstep(0.012, 0.0, abs(p.y - y)) * step(abs(p.x), 0.45);   // 通り道
+    float d = length(p - vec2(x, y));
+    float r = 0.04;
+    if (d < r) col = stBall(p - vec2(x, y), r, c);
+    else col += c * exp(-d * 30.0) * 0.25;
+  }
+  return col;
+}
+
+// ── 1：色の棒の並び替え（小さい順に、1本ずつ自分の場所へ） ──
+float stPerm(float i, float cyc) {
+  float k = mod(cyc, 6.0);
+  float a = k < 0.5 ? 5.0 : (k < 1.5 ? 7.0 : (k < 2.5 ? 11.0 : (k < 3.5 ? 13.0 : (k < 4.5 ? 17.0 : 19.0))));
+  return mod(a * i + mod(cyc * 7.0, 24.0), 24.0);
+}
+
+vec3 stSort(vec2 p) {
+  float t = uTime;
+  float T = 12.0;
+  float cyc = floor(t / T);
+  float ph = fract(t / T);
+  vec3 col = stBg(p);
+  float N = 24.0;
+  float W = 1.0 / N;
+  for (int ii = 0; ii < 24; ii++) {
+    float i = float(ii);
+    float from = stPerm(i, cyc);
+    float to = i;
+    float pr = stEase((ph - 0.12 - i / N * 0.55) / 0.12);         // 1本ずつ動く
+    float x = mix(from, to, pr);
+    float lift = 0.08 * sin(ST_PI * pr);
+    if (ph > 0.88) {                                               // 次のばらばらへ戻る
+      float q = stEase((ph - 0.88) / 0.12);
+      x = mix(to, stPerm(i, cyc + 1.0), q);
+      lift = 0.05 * sin(ST_PI * q);
+    }
+    float cx = -0.5 + (x + 0.5) * W;
+    float h = 0.12 + 1.2 * (i + 1.0) / N;
+    vec2 q = p - vec2(cx, -0.7 + lift + h * 0.5);
+    float d = boxD(q, vec2(W * 0.4, h * 0.5)) - 0.004;
+    if (d < 0.0) {
+      vec3 c = hsv2rgb(vec3(fract(i / N * 0.85), 0.65, 0.95));
+      float glow = ph > 0.75 && ph < 0.88 ? 0.25 * sin(ST_PI * (ph - 0.75) / 0.13) : 0.0;   // そろった瞬間に光る
+      col = c * (0.75 + 0.25 * (q.x / (W * 0.4))) + glow;
+    }
+  }
+  col = mix(col, vec3(0.2, 0.21, 0.26), smoothstep(0.003, 0.0, abs(p.y + 0.705)) * step(abs(p.x), 0.52));
+  return col;
+}
+
+// ── 2：歯車のかみ合い ──
+// 歯車の形：x=歯車の中なら1 y=明るさ
+vec2 stGear(vec2 p, vec2 c, float rp, float n, float ang) {
+  vec2 q = p - c;
+  float r = length(q);
+  float a = atan(q.y, q.x);
+  float tooth = smoothstep(-0.35, 0.35, cos(n * (a - ang)));
+  float rOut = rp - 0.028 + 0.056 * tooth;
+  float inside = smoothstep(0.004, -0.004, r - rOut);
+  float hole = smoothstep(-0.004, 0.004, r - rp * 0.22);
+  float spokes = smoothstep(0.35, 0.45, abs(cos(3.0 * (a - ang)))) * step(r, rp * 0.7) * step(rp * 0.3, r);
+  float shade = 0.75 + 0.25 * cos(a * 2.0 - 0.8) + 0.15 * smoothstep(rp * 0.7, rp * 0.75, r);
+  return vec2(inside * hole * (1.0 - spokes * 0.85), shade);
+}
+
+float stGearR(float k) { return k < 0.5 ? 0.36 : (k < 1.5 ? 0.22 : (k < 2.5 ? 0.30 : (k < 3.5 ? 0.16 : 0.26))); }
+float stGearDir(float k) { return k < 1.5 ? -1.9 : (k < 2.5 ? -0.9 : (k < 3.5 ? -2.4 : -1.3)); }
+
+vec3 stGears(vec2 p) {
+  float t = uTime;
+  vec3 col = stBg(p);
+  float w = 0.35;
+  vec2 c = vec2(-0.15, 0.62);
+  float rp = stGearR(0.0);
+  float n = floor(rp * 55.0 + 0.5);
+  float ang = w * t;
+  for (int k = 0; k < 5; k++) {
+    float fk = float(k);
+    if (k > 0) {
+      float nr = stGearR(fk);
+      float nk = floor(nr * 55.0 + 0.5);
+      float beta = stGearDir(fk);
+      c = c + (rp + nr) * vec2(cos(beta), sin(beta));
+      // かみ合う位置で、相手の歯が自分の歯のすき間に入るように角度を合わせる
+      float c0 = ang - w * t;
+      float wk = -w * n / nk;
+      float ck = (nk * (beta + ST_PI) + n * beta - ST_PI - n * c0) / nk;
+      ang = wk * t + ck;
+      w = wk;
+      rp = nr;
+      n = nk;
+    }
+    vec2 g = stGear(p, c, rp, n, ang);
+    vec3 metal = mix(vec3(0.55, 0.58, 0.62), vec3(0.85, 0.68, 0.35), mod(fk, 2.0));
+    col = mix(col, metal * g.y, g.x);
+    col = mix(col, vec3(0.2, 0.2, 0.22), smoothstep(0.035, 0.03, length(p - c)));
+  }
+  return col;
+}
+
+// ── 3：砂を切る（色の層になった砂のかたまりを、ナイフがさくっと切る） ──
+vec3 stSandTex(vec2 q) {
+  float band = q.y * 7.0 + 0.4 * sin(q.x * 3.0) + 0.3 * fbm(q * 2.0);
+  float bi = floor(band);
+  vec3 c = hsv2rgb(vec3(fract(bi * 0.13 + 0.55), 0.45, 0.95));
+  float grain = hash2(floor(q * 260.0)).x;
+  c *= 0.85 + 0.2 * grain;
+  return c;
+}
+
+vec3 stSand(vec2 p) {
+  float t = uTime;
+  float T = 4.0;
+  float cyc = floor(t / T);
+  float ph = fract(t / T);
+  float sw = 0.16;           // 切る厚さ
+  float cutX = 0.18;
+  float bot = -0.35, top = 0.25;
+  vec3 col = stBg(p);
+  // 台
+  col = mix(col, vec3(0.32, 0.26, 0.22), step(p.y, bot) * step(-0.55, p.y));
+  float feed = stEase((ph - 0.78) / 0.22);
+  float edge = cutX + sw * (ph < 0.38 ? 1.0 : feed);     // かたまりの右のはし
+  float texOff = (cyc + (ph < 0.78 ? 0.0 : feed)) * sw;  // 送られた分だけ柄も動く
+  // かたまり
+  if (p.x < edge && p.y > bot && p.y < top && p.x > -1.5) {
+    vec3 c = stSandTex(vec2(p.x - texOff, p.y));
+    float cutFace = smoothstep(0.02, 0.0, edge - p.x) * (ph > 0.38 && ph < 0.78 ? 1.0 : 0.0);
+    col = c * (1.0 + 0.15 * cutFace);
+    col *= 0.9 + 0.1 * smoothstep(top, top - 0.03, p.y);
+  }
+  // 切れた一切れ：右下を支点に倒れ、下へ落ちていく
+  if (ph >= 0.3 && ph < 0.95) {
+    float fall = stEase((ph - 0.38) / 0.28);
+    float ang = -fall * ST_PI * 0.5;
+    float drop = max(0.0, (ph - 0.62) / 0.33);
+    vec2 piv = vec2(cutX + sw, bot);
+    vec2 q = p - piv - vec2(0.0, -drop * drop * 2.5);
+    q = rot2(q, ang) + piv;
+    if (q.x > cutX && q.x < cutX + sw && q.y > bot && q.y < top) {
+      col = stSandTex(vec2(q.x - cyc * sw, q.y)) * (0.92 + 0.12 * smoothstep(cutX + 0.02, cutX, q.x));
+    }
+  }
+  // ナイフ
+  float kd = ph < 0.38 ? stEase(ph / 0.3) : 1.0 - stEase((ph - 0.42) / 0.2);
+  float ky = mix(top + 0.35, bot - 0.005, kd);
+  float blade = step(abs(p.x - cutX), 0.006) * step(ky, p.y) * step(p.y, ky + 0.42);
+  vec3 steel = mix(vec3(0.6, 0.63, 0.68), vec3(0.95), smoothstep(0.006, -0.006, p.x - cutX));
+  col = mix(col, steel, blade);
+  float handle = step(abs(p.x - cutX), 0.025) * step(ky + 0.42, p.y) * step(p.y, ky + 0.62);
+  col = mix(col, vec3(0.25, 0.15, 0.1), handle);
+  return col;
+}
+
+// ── 4：ぷるぷるの玉（板でむにゅっとつぶして、ぷるんと戻る） ──
+vec3 stSquish(vec2 p) {
+  float t = uTime;
+  float T = 3.2;
+  float cyc = floor(t / T);
+  float ph = fract(t / T);
+  float s;
+  if (ph < 0.4) s = 0.5 * stEase(ph / 0.4);
+  else s = 0.5 * exp(-(ph - 0.4) * 9.0) * cos((ph - 0.4) * 30.0);   // ぷるんと揺れて戻る
+  float R = 0.3;
+  float floorY = -0.45;
+  float a = R * (1.0 + s * 0.85);
+  float b = R * (1.0 - s);
+  vec2 c = vec2(0.0, floorY + b);
+  vec3 col = stBg(p);
+  col = mix(col, vec3(0.2, 0.2, 0.25), step(p.y, floorY));
+  vec2 q = (p - c) / vec2(a, b);
+  float d = length(q);
+  vec3 jc = hsv2rgb(vec3(fract(cyc * 0.17 + 0.9), 0.6, 1.0));
+  // 影
+  col *= 1.0 - 0.5 * smoothstep(a * 1.1, 0.0, abs(p.x)) * smoothstep(0.05, 0.0, abs(p.y - floorY - 0.0)) ;
+  if (d < 1.0) {
+    vec3 j = stBall(q * R, R, jc);
+    j = mix(j, jc * 1.2, 0.25 * (1.0 - d));                        // 中から透ける光
+    col = j;
+  }
+  // 板
+  float plateY = c.y + b + 0.015;
+  float plate = step(abs(p.x), 0.5) * step(plateY, p.y) * step(p.y, plateY + 0.05);
+  if (ph > 0.55) plate *= 0.0;
+  float up = ph > 0.4 ? stEase((ph - 0.4) / 0.25) : 0.0;
+  float py = mix(plateY, 0.95, up);
+  plate = step(abs(p.x), 0.5) * step(py, p.y) * step(p.y, py + 0.05);
+  col = mix(col, vec3(0.75, 0.78, 0.82) * (0.8 + 0.2 * smoothstep(py, py + 0.05, p.y)), plate);
+  return col;
+}
+
+// ── 5：レールを転がる玉 ──
+vec3 stMarble(vec2 p) {
+  float t = uTime;
+  vec3 col = stBg(p);
+  float K = 6.0;
+  float gap = 0.28;
+  float slope = 0.1;
+  float r = 0.045;
+  // レール
+  for (int k = 0; k < 6; k++) {
+    float fk = float(k);
+    float y0 = 0.72 - fk * gap;
+    float dir = mod(fk, 2.0) < 0.5 ? 1.0 : -1.0;
+    vec2 a = vec2(-0.42 * dir, y0);
+    vec2 b = vec2(0.42 * dir, y0 - slope);
+    float d = stSeg(p, a, b);
+    col = mix(col, vec3(0.55, 0.45, 0.35), smoothstep(0.012, 0.008, d));
+  }
+  // 玉（3個）
+  float segT = 1.6;                 // 1本のレールを転がる時間
+  float dropT = 0.35;               // 次のレールへ落ちる時間
+  float loopT = K * (segT + dropT);
+  for (int m = 0; m < 3; m++) {
+    float fm = float(m);
+    float u = mod(t + fm * loopT / 3.0, loopT);
+    float k = floor(u / (segT + dropT));
+    float w = u - k * (segT + dropT);
+    float y0 = 0.72 - k * gap;
+    float dir = mod(k, 2.0) < 0.5 ? 1.0 : -1.0;
+    vec2 a = vec2(-0.42 * dir, y0);
+    vec2 b = vec2(0.42 * dir, y0 - slope);
+    vec2 nrm = normalize(vec2(slope * dir, 0.84)) ;
+    vec2 pos;
+    float roll;
+    if (w < dropT) {
+      // 上から落ちてくる
+      float f = w / dropT;
+      vec2 from = k < 0.5 ? vec2(a.x, 1.25) : vec2(a.x, y0 + gap - slope + 0.0);
+      pos = mix(from, a + nrm * (r + 0.01), f * f);
+      roll = 0.0;
+    } else {
+      float f = (w - dropT) / segT;
+      f = f * f * 0.35 + f * 0.65;                                  // だんだん速く
+      pos = mix(a, b, f) + nrm * (r + 0.01);
+      roll = f * 0.84 / r * dir;
+    }
+    if (k > K - 1.5 && w > dropT) {
+      // いちばん下のレールの先から、画面の外へ落ちる
+      float f = (w - dropT) / segT;
+      if (f > 0.85) pos.y -= (f - 0.85) * (f - 0.85) * 40.0;
+    }
+    vec2 d = p - pos;
+    if (length(d) < r) {
+      vec3 c = hsv2rgb(vec3(fract(fm / 3.0 + 0.1), 0.7, 1.0));
+      vec2 rd = rot2(d, -roll);
+      float stripe = smoothstep(0.008, 0.0, abs(rd.x)) * 0.5;
+      col = stBall(d, r, mix(c, vec3(1.0), stripe));
+    }
+  }
+  return col;
+}
+
+// ── 6：ドミノ倒し（3列を折り返しながら倒れ、最後にすっと起き上がる） ──
+vec3 stDomino(vec2 p) {
+  float t = uTime;
+  float T = 11.0;
+  float ph = fract(t / T);
+  float wave = ph < 0.72 ? ph / 0.62 * 37.0 - 1.0 : 99.0;
+  float stand = ph > 0.86 ? stEase((ph - 0.86) / 0.12) : 0.0;
+  vec3 col = stBg(p);
+  float H = 0.17, Wd = 0.028, sp = 0.068;
+  for (int r = 0; r < 3; r++) {
+    float fr = float(r);
+    float yb = 0.42 - fr * 0.5;
+    col = mix(col, vec3(0.22, 0.2, 0.24), step(p.y, yb) * step(yb - 0.02, p.y) * step(abs(p.x), 0.48));
+    float dir = mod(fr, 2.0) < 0.5 ? 1.0 : -1.0;
+    for (int i = 0; i < 12; i++) {
+      float fi = float(i);
+      float g = fr * 12.0 + fi;
+      float x = (-0.38 + fi * sp) * dir;
+      float maxA = (i == 11) ? ST_PI * 0.5 : 1.05;
+      float a = maxA * stEase((wave - g) / 1.0) * (1.0 - stand);
+      // 倒れる向きの下の角を支点に回す
+      vec2 piv = vec2(x + Wd * 0.5 * dir, yb);
+      vec2 q = rot2(p - piv, a * dir) + piv;
+      vec2 qc = q - vec2(x, yb + H * 0.5);
+      float d = boxD(qc, vec2(Wd * 0.5, H * 0.5)) - 0.003;
+      if (d < 0.0) {
+        vec3 c = hsv2rgb(vec3(fract(g / 36.0 * 0.9 + 0.6), 0.55, 0.95));
+        col = c * (0.8 + 0.2 * qc.y / H * 2.0);
+        col = mix(col, vec3(1.0), smoothstep(0.006, 0.0, abs(qc.y)) * 0.4);
+      }
+    }
+  }
+  return col;
+}
+
+// ── 7：点の波（4秒でぴったり1周する、つなぎ目のないループ） ──
+vec3 stDots(vec2 p) {
+  float t = uTime;
+  float S = 0.085;
+  vec2 g = floor(p / S);
+  vec3 col = vec3(0.06, 0.06, 0.09);
+  for (int y = -1; y <= 1; y++) {
+    for (int x = -1; x <= 1; x++) {
+      vec2 cell = g + vec2(float(x), float(y));
+      vec2 c = (cell + 0.5) * S;
+      float ph = 2.0 * ST_PI * (t / 4.0) - length(c) * 7.0;
+      vec2 pos = c + 0.032 * vec2(cos(ph), sin(ph));
+      float d = length(p - pos);
+      float rr = 0.016 + 0.006 * sin(ph);
+      vec3 dc = hsv2rgb(vec3(fract(0.55 + 0.15 * sin(ph)), 0.55, 1.0));
+      col = mix(col, dc, smoothstep(rr, rr - 0.004, d));
+    }
+  }
+  return col;
+}
+
+vec3 satisV(vec2 p, float v) {
+  if (v < 0.5) return stPendulum(p);
+  if (v < 1.5) return stSort(p);
+  if (v < 2.5) return stGears(p);
+  if (v < 3.5) return stSand(p);
+  if (v < 4.5) return stSquish(p);
+  if (v < 5.5) return stMarble(p);
+  if (v < 6.5) return stDomino(p);
+  return stDots(p);
+}
+
+vec3 satis(vec2 p) { return satisV(p, uVar); }
+
+// ═══════ 引き込まれる世界 7種類（uVar：0=迫る光の玉 1=無限ズーム 2=見つめる大きな目 3=闇に光る目
+//                                  4=ひびが走るガラス玉 5=あふれる直前のコップ 6=ふくらむ風船） ═══════
+// 点滅はさせない。最初の1秒から、画面の真ん中に目が行くように作る。
+
+const float LU_PI = 3.14159265;
+
+float luEase(float x) { x = sat01(x); return x * x * (3.0 - 2.0 * x); }
+
+vec3 luStars(vec2 p, float dens) {
+  vec2 g = floor(p * 50.0);
+  vec2 h = hash2(g);
+  float s = step(1.0 - dens, h.x) * smoothstep(0.15, 0.0, length(fract(p * 50.0) - 0.5 - (h - 0.5) * 0.5));
+  return vec3(0.8, 0.85, 1.0) * s * (0.4 + 0.6 * h.y);
+}
+
+// ── 0：奥から迫る光の玉（大きくなりきったら、玉の中の景色に溶けこんで、次の玉が来る） ──
+vec3 luOrbScene(vec2 p, float k, float z) {
+  // z：0=遠い 1=目の前
+  float sc = exp(mix(-3.2, 1.4, z));
+  vec3 hue = hsv2rgb(vec3(fract(k * 0.23 + 0.55), 0.6, 1.0));
+  vec2 q = p / sc;
+  float r = length(q);
+  vec3 col = luStars(p * (1.0 + z), 0.012) * (1.0 - z);
+  // 迫ってくるときに、まわりの星が後ろへ流れる
+  float a = atan(p.y, p.x);
+  float streak = smoothstep(0.985, 1.0, hash(floor(a * 60.0) + k)) * smoothstep(0.1, 1.0, length(p)) * z * z;
+  col += hue * streak * 0.5;
+  // 玉：中に渦巻く模様
+  float body = smoothstep(1.0, 0.97, r);
+  float sw = fbm(rot2(q, uTime * 0.3) * 2.5 + k);
+  vec3 inner = mix(hue * 0.4, vec3(1.0, 0.95, 0.9), smoothstep(0.4, 0.9, sw) * (1.0 - r * 0.6));
+  inner *= 0.7 + 0.3 * sqrt(sat01(1.0 - r * r));
+  col = mix(col, inner, body);
+  col += hue * exp(-max(r - 1.0, 0.0) * 4.0) * 0.35 * (1.0 - body);   // まわりの光
+  return col;
+}
+
+vec3 luOrb(vec2 p) {
+  float t = uTime - uLook.x;
+  float T = 7.0;
+  float k = floor(t / T);
+  float z = luEase(fract(t / T));
+  z = z * z;
+  vec3 col = luOrbScene(p, k, z);
+  // 終わりの1割で、目の前の玉の中身から次の場面へなめらかに移る
+  float x = smoothstep(0.88, 1.0, fract(t / T));
+  if (x > 0.0) col = mix(col, luOrbScene(p, k + 1.0, 0.0), x);
+  return col;
+}
+
+// ── 1：無限ズーム（銀河→惑星→森の葉→細胞→原子→また銀河…） ──
+vec3 luGalaxy(vec2 q) {
+  float r = length(q);
+  float a = atan(q.y, q.x);
+  float arm = 0.5 + 0.5 * cos(2.0 * a - log(r + 1e-3) * 4.0 + uTime * 0.05);
+  float d = exp(-r * 2.2) * (0.35 + 0.65 * arm) * (0.6 + 0.4 * fbm(q * 6.0));
+  vec3 c = mix(vec3(0.3, 0.4, 1.0), vec3(1.0, 0.85, 0.6), exp(-r * 4.0));
+  return c * d * 1.6 + luStars(q * 0.4, 0.02) * 0.6;
+}
+vec3 luPlanet(vec2 q) {
+  float r = length(q);
+  vec3 col = luStars(q * 0.3, 0.015);
+  if (r < 1.0) {
+    float z = sqrt(1.0 - r * r);
+    vec2 uv = q / (z + 0.6) + vec2(uTime * 0.02, 0.0);
+    float land = smoothstep(0.5, 0.55, fbm(uv * 2.0));
+    vec3 c = mix(vec3(0.05, 0.2, 0.55), vec3(0.2, 0.5, 0.2), land);
+    c = mix(c, vec3(1.0), smoothstep(0.55, 0.75, fbm(uv * 3.0 + 5.0)) * 0.8);
+    col = c * (0.2 + 0.9 * sat01(dot(vec3(q, z), normalize(vec3(-0.5, 0.4, 0.8)))));
+  }
+  col += vec3(0.3, 0.5, 1.0) * exp(-abs(r - 1.0) * 25.0) * 0.4;
+  return col;
+}
+vec3 luLeaf(vec2 q) {
+  float n = fbm(q * 2.0);
+  vec3 col = mix(vec3(0.05, 0.25, 0.08), vec3(0.3, 0.6, 0.15), n);
+  float vein = smoothstep(0.03, 0.0, abs(fbm(q * 3.0 + 1.0) - 0.5)) + smoothstep(0.02, 0.0, abs(q.y + 0.1 * sin(q.x * 2.0)));
+  col = mix(col, vec3(0.6, 0.8, 0.3), sat01(vein) * 0.6);
+  return col;
+}
+vec3 luCell(vec2 q) {
+  vec3 col = vec3(0.15, 0.35, 0.2);
+  float r = length(q * vec2(1.0, 1.25));
+  float wall = smoothstep(0.06, 0.0, abs(r - 1.0));
+  if (r < 1.0) col = mix(vec3(0.35, 0.65, 0.35), vec3(0.5, 0.8, 0.45), fbm(q * 4.0));
+  col = mix(col, vec3(0.1, 0.3, 0.1), wall);
+  float nuc = length(q);
+  col = mix(col, vec3(0.45, 0.3, 0.6), smoothstep(0.26, 0.24, nuc));
+  for (int i = 0; i < 6; i++) {
+    float fi = float(i);
+    vec2 c = 0.6 * vec2(cos(fi * 1.1 + uTime * 0.05), sin(fi * 1.7)) * 0.9;
+    col = mix(col, vec3(0.1, 0.55, 0.15), smoothstep(0.09, 0.08, length((q - c) * vec2(1.0, 1.8))));
+  }
+  return col;
+}
+vec3 luAtom(vec2 q) {
+  vec3 col = vec3(0.02, 0.02, 0.06);
+  float r = length(q);
+  col += vec3(1.0, 0.5, 0.3) * exp(-r * 18.0) * 2.0;                  // 原子核
+  for (int i = 0; i < 3; i++) {
+    float fi = float(i);
+    vec2 e = rot2(q, fi * LU_PI / 3.0) * vec2(1.0, 3.0);
+    float orbit = smoothstep(0.03, 0.0, abs(length(e) - 0.8));
+    col += vec3(0.3, 0.6, 1.0) * orbit * 0.5;
+    float a = uTime * (0.8 + fi * 0.3) + fi * 2.0;
+    vec2 ep = rot2(vec2(cos(a) * 0.8, sin(a) * 0.8 / 3.0), -fi * LU_PI / 3.0);
+    col += vec3(0.6, 0.85, 1.0) * exp(-length(q - ep) * 40.0) * 1.5;
+  }
+  return col;
+}
+vec3 luLayer(float k, vec2 q) {
+  float m = mod(k, 5.0);
+  if (m < 0.5) return luGalaxy(q);
+  if (m < 1.5) return luPlanet(q);
+  if (m < 2.5) return luLeaf(q);
+  if (m < 3.5) return luCell(q);
+  return luAtom(q);
+}
+
+vec3 luZoom(vec2 p) {
+  float z = uTime / 6.0;                 // 6秒で1段ずつ小さな世界へ
+  float k = floor(z);
+  float f = fract(z);
+  float F = 30.0;                        // 1段で30倍に拡大
+  vec3 a = luLayer(k, p / pow(F, f) * 1.2);
+  vec3 b = luLayer(k + 1.0, p / pow(F, f - 1.0) * 1.2);
+  float m = smoothstep(0.55, 0.95, f);
+  // 次の世界は、真ん中から広がるように見せる
+  float reveal = smoothstep(pow(F, f - 1.0) * 1.6, pow(F, f - 1.0) * 0.6, length(p));
+  return mix(a, b, max(m, reveal * smoothstep(0.3, 0.6, f)));
+}
+
+// ── 2：見つめる大きな目 ──
+vec3 luBigEye(vec2 p) {
+  float t = uTime - uLook.x;
+  vec3 col = vec3(0.02, 0.015, 0.02);
+  vec2 look = 0.08 * vec2(sin(t * 0.37) + 0.4 * sin(t * 1.3), 0.6 * sin(t * 0.29));
+  look *= smoothstep(0.4, 0.6, fract(t / 9.0)) * (1.0 - smoothstep(0.85, 0.95, fract(t / 9.0)));  // ときどき正面を見る
+  float bl = fract(t / 6.5);
+  float open = 1.0 - smoothstep(0.0, 0.04, bl) * smoothstep(0.1, 0.06, bl);
+  open *= smoothstep(0.0, 2.0, t);                                     // 始めにゆっくり開く
+  vec2 e = p / vec2(0.85, 0.85);
+  float lid = 0.55 * open;
+  float shape = abs(e.y) - lid * (1.0 - e.x * e.x);
+  float inEye = smoothstep(0.02, -0.02, shape) * step(abs(e.x), 1.0);
+  vec2 ip = e - look;
+  float ir = length(ip);
+  float pupil = 0.13 + 0.03 * sin(t * 0.5);                             // 瞳が広がったり縮んだり
+  float ang = atan(ip.y, ip.x);
+  float fib = fbm(vec2(ang * 6.0, ir * 8.0));
+  vec3 iris = mix(vec3(0.05, 0.3, 0.35), vec3(0.6, 0.75, 0.3), smoothstep(pupil, 0.42, ir) * fib);
+  iris *= 0.6 + 0.5 * fib;
+  iris = mix(iris, vec3(0.02), smoothstep(0.4, 0.44, ir));             // 黒い縁
+  vec3 white = vec3(0.9, 0.86, 0.82) - vec3(0.0, 0.3, 0.3) * smoothstep(0.5, 1.0, length(e)) * 0.6;
+  white -= vec3(0.0, 0.25, 0.25) * smoothstep(0.02, 0.0, abs(fbm(e * 6.0) - 0.5)) * smoothstep(0.5, 0.9, length(e));
+  vec3 eye = mix(white, iris, smoothstep(0.45, 0.43, ir));
+  eye = mix(eye, vec3(0.0), smoothstep(pupil + 0.01, pupil - 0.01, ir));
+  eye += vec3(1.0) * smoothstep(0.05, 0.0, length(ip - vec2(-0.12, 0.12))) * 0.9;   // 光の映りこみ
+  eye *= 0.55 + 0.45 * smoothstep(-lid, lid * 0.3, e.y);              // 上まぶたの影
+  col = mix(col, eye, inEye);
+  // まぶたの縁
+  col += vec3(0.25, 0.15, 0.12) * smoothstep(0.05, 0.0, abs(shape)) * step(abs(e.x), 1.02) * 0.6;
+  return col;
+}
+
+// ── 3：闇に光る目（暗闇のあちこちで、光る目がひらいてはとじる） ──
+vec3 luDarkEyes(vec2 p) {
+  float t = uTime - uLook.x;
+  vec3 col = vec3(0.01, 0.012, 0.02) + vec3(0.02, 0.03, 0.05) * fbm(p * 2.0 + t * 0.02);
+  for (int i = 0; i < 9; i++) {
+    float fi = float(i);
+    float T = 7.0 + 4.0 * hash(fi * 3.3);
+    float ph = t / T + hash(fi * 7.1);
+    float cyc = floor(ph);
+    float f = fract(ph);
+    vec2 r = hash2(vec2(fi, cyc));
+    vec2 c = vec2((r.x - 0.5) * 1.0, (r.y - 0.5) * 1.7);
+    float sz = 0.05 + 0.05 * hash(fi + cyc * 1.3);
+    float open = smoothstep(0.1, 0.25, f) * smoothstep(0.8, 0.65, f);
+    vec3 ec = mix(vec3(1.0, 0.75, 0.15), vec3(0.5, 1.0, 0.5), hash(fi * 2.2));
+    for (int s = 0; s < 2; s++) {
+      float side = float(s) * 2.0 - 1.0;
+      vec2 e = (p - c - vec2(side * sz * 1.5, 0.0)) / sz;
+      float shape = abs(e.y) - 0.5 * open * (1.0 - e.x * e.x);
+      float inEye = smoothstep(0.08, -0.08, shape) * step(abs(e.x), 1.0) * smoothstep(0.02, 0.15, open);
+      float slit = smoothstep(0.18, 0.1, abs(e.x - 0.15 * sin(t * 0.4 + fi)));   // 縦長のひとみ
+      vec3 eye = ec * (0.7 + 0.5 * (1.0 - length(e))) * (1.0 - slit * 0.9);
+      col = mix(col, eye, inEye);
+      col += ec * 0.15 * open * exp(-length(e) * 1.2);                // ぼんやりした光
+    }
+  }
+  return col;
+}
+
+// ── 4：ひびが走るガラス玉（ひびが広がり、ゆっくり砕けて、また元に戻る） ──
+vec3 luGlass(vec2 p) {
+  float t = uTime - uLook.x;
+  float T = 10.0;
+  float ph = fract(t / T);
+  float crack = luEase(ph / 0.5);                                    // ひびが広がる
+  float burst = ph < 0.55 ? 0.0 : (ph < 0.8 ? luEase((ph - 0.55) / 0.25) : 1.0 - luEase((ph - 0.82) / 0.16));
+  vec3 col = vec3(0.03, 0.03, 0.05) + vec3(0.05, 0.04, 0.08) * (1.0 - length(p) * 0.5);
+  float R = 0.42;
+  // 砕けたかけらは、外へ散って、また集まる
+  vec3 cc = grCell(p * 7.0, 0.0);
+  vec2 cellC = p;   // 近似：かけらごとに外向きへずらす
+  vec2 dir = normalize(p + 1e-3);
+  vec2 q = p - dir * burst * (0.15 + 0.25 * hash(cc.z));
+  q = rot2(q, burst * (hash(cc.z * 1.7) - 0.5) * 0.6);
+  vec3 c2 = grCell(q * 7.0, 0.0);
+  float r = length(q);
+  if (r < R) {
+    float z = sqrt(1.0 - (r / R) * (r / R));
+    vec3 inner = mix(vec3(0.15, 0.5, 0.9), vec3(0.9, 0.6, 1.0), fbm(q * 4.0 + t * 0.1));
+    vec3 g = inner * (0.3 + 0.5 * z) + vec3(1.0) * pow(sat01(dot(normalize(vec3(q / R, z)), normalize(vec3(-0.4, 0.5, 0.8)))), 40.0);
+    // ひび：衝撃点から広がる細い線
+    vec2 hit = vec2(0.12, 0.18);
+    float reach = crack * 0.9;
+    float edge = c2.y - c2.x;
+    float line = smoothstep(0.05, 0.0, edge) * smoothstep(reach, reach - 0.15, length(q - hit));
+    float glow = crack * (0.5 + 0.5 * sin(t * 2.0)) * 0.3;
+    g += vec3(1.0, 0.95, 0.9) * line * (0.6 + glow);
+    g += inner * line * crack * 0.6;
+    col = mix(col, g, smoothstep(R, R - 0.005, r));
+  }
+  col += vec3(0.5, 0.6, 1.0) * exp(-abs(length(p) - R) * 30.0) * 0.15 * (1.0 - burst);
+  return col;
+}
+
+// ── 5：あふれる直前のコップ（水がふくらんで盛り上がり、やがて一滴こぼれる） ──
+vec3 luCup(vec2 p) {
+  float t = uTime - uLook.x;
+  float T = 12.0;
+  float ph = fract(t / T);
+  vec3 col = mix(vec3(0.85, 0.83, 0.8), vec3(0.6, 0.62, 0.66), sat01(0.5 - p.y * 0.4));
+  float rim = 0.25, bot = -0.55, hw = 0.26;
+  // 水位と、ふちより上に盛り上がる量
+  float level = mix(-0.3, rim, luEase(ph / 0.55));
+  float dome = 0.06 * luEase((ph - 0.5) / 0.3) * (1.0 - luEase((ph - 0.9) / 0.1));
+  float wob = 0.004 * sin(t * 9.0) * step(0.55, ph);
+  float surf = level + dome * (1.0 - pow(abs(p.x) / hw, 2.0)) + wob;
+  // ガラス
+  float inCup = step(abs(p.x), hw) * step(bot, p.y) * step(p.y, rim);
+  float glassEdge = smoothstep(0.012, 0.0, abs(abs(p.x) - hw)) * step(bot, p.y) * step(p.y, rim + 0.005);
+  glassEdge += smoothstep(0.012, 0.0, abs(p.y - bot)) * step(abs(p.x), hw);
+  // 水
+  float water = step(abs(p.x), hw - 0.004) * step(bot, p.y) * smoothstep(0.004, -0.004, p.y - surf);
+  vec3 wc = mix(vec3(0.25, 0.55, 0.85), vec3(0.6, 0.85, 1.0), sat01((p.y - bot) / 0.8));
+  col = mix(col, col * 0.9 + vec3(0.02, 0.03, 0.05), inCup * 0.4);
+  col = mix(col, wc, water * 0.85);
+  col += vec3(1.0) * smoothstep(0.006, 0.0, abs(p.y - surf)) * step(abs(p.x), hw) * 0.5;   // 水面の光
+  col = mix(col, vec3(0.4, 0.45, 0.5), sat01(glassEdge) * 0.7);
+  // こぼれる一滴：ふちから外側をつたって落ちる
+  if (ph > 0.8) {
+    float f = (ph - 0.8) / 0.2;
+    vec2 dp = vec2(hw + 0.012, rim - f * f * 0.9);
+    float d = length((p - dp) * vec2(1.0, 0.75));
+    col = mix(col, vec3(0.45, 0.7, 0.95), smoothstep(0.018, 0.012, d));
+    col = mix(col, vec3(0.5, 0.72, 0.95), smoothstep(0.006, 0.0, abs(p.x - hw - 0.012)) * step(dp.y, p.y) * step(p.y, rim) * 0.7);
+  }
+  return col;
+}
+
+// ── 6：ふくらむ風船（ふくらんで、ふるえて、ひもが外れて飛んでいく） ──
+vec3 luBalloon(vec2 p) {
+  float t = uTime - uLook.x;
+  float T = 9.0;
+  float cyc = floor(t / T);
+  float ph = fract(t / T);
+  vec3 col = mix(vec3(0.55, 0.75, 0.95), vec3(0.85, 0.92, 1.0), sat01(0.5 - p.y * 0.5));
+  float grow = luEase(ph / 0.6);
+  float shake = step(0.55, ph) * step(ph, 0.72) * 0.006 * sin(t * 40.0);
+  float fly = ph > 0.72 ? pow((ph - 0.72) / 0.28, 2.0) * 2.6 : 0.0;
+  float R = mix(0.1, 0.42, grow);
+  vec2 c = vec2(shake + 0.15 * fly * sin(fly * 3.0), -0.2 + R * 0.2 + fly);
+  vec3 hue = hsv2rgb(vec3(fract(cyc * 0.29), 0.75, 0.95));
+  vec2 q = (p - c) / vec2(R, R * 1.18);
+  float d = length(q);
+  // ひも
+  vec2 knot = c - vec2(0.0, R * 1.18);
+  float strY = clamp(p.y, -1.0, knot.y);
+  float sx = knot.x + 0.02 * sin((p.y - knot.y) * 12.0 + t * 2.0);
+  col = mix(col, vec3(0.3), smoothstep(0.004, 0.0, abs(p.x - sx)) * step(p.y, knot.y) * step(-1.0, p.y) * step(p.y, knot.y));
+  if (d < 1.0) {
+    float z = sqrt(1.0 - d * d);
+    vec3 n = vec3(q, z);
+    float dif = sat01(dot(n, normalize(vec3(-0.5, 0.5, 0.7))));
+    vec3 b = hue * (0.35 + 0.75 * dif);
+    b += vec3(1.0) * pow(sat01(dot(reflect(-normalize(vec3(-0.5, 0.5, 0.7)), n), vec3(0.0, 0.0, 1.0))), 25.0) * (0.5 + 0.5 * grow);
+    b = mix(b, hue * 1.25, (1.0 - z) * 0.3 * grow);                    // 張りつめて薄くなった皮
+    col = b;
+  }
+  col = mix(col, hue * 0.7, smoothstep(0.02, 0.0, length((p - knot) * vec2(1.0, 1.6))));
+  return col;
+}
+
+vec3 lureV(vec2 p, float v) {
+  if (v < 0.5) return luOrb(p);
+  if (v < 1.5) return luZoom(p);
+  if (v < 2.5) return luBigEye(p);
+  if (v < 3.5) return luDarkEyes(p);
+  if (v < 4.5) return luGlass(p);
+  if (v < 5.5) return luCup(p);
+  return luBalloon(p);
+}
+
+vec3 lure(vec2 p) { return lureV(p, uVar); }
+
+// ═══════ 引き込まれて気持ちいい 6種類：引き込まれる映像の「入口」の中に気持ちいい映像があり、そこへ吸い込まれる
+// uVar：0=光の玉→点の波 1=見つめる目→歯車 2=ガラス玉→色の棒 3=こぼれる一滴→転がる玉 4=風船→ぷるぷるの玉 5=無限ズーム→振り子の波
+
+// 入口の円（中心 c・半径 R）の中に、気持ちいい映像 sv を描く。R が 1.3 になると画面いっぱいで、ちょうど元の大きさになる
+vec3 cbPortal(vec2 p, vec3 outside, vec2 c, float R, float sv, float show) {
+  float d = length(p - c);
+  vec2 q = (p - c) * (1.3 / max(R, 1e-3));
+  vec3 inside = satisV(q, sv);
+  float m = smoothstep(R, R * 0.96, d) * show;
+  vec3 col = mix(outside, inside, m);
+  col += vec3(1.0, 0.95, 0.85) * exp(-abs(d - R) * 45.0) * 0.35 * show * (1.0 - smoothstep(0.9, 1.3, R));   // 入口のふちの光
+  return col;
+}
+
+// 入口が「もの」の大きさから画面いっぱいへ広がる。x：0〜1
+float cbGrow(float r0, float x) { return r0 * pow(1.3 / max(r0, 1e-3), luEase(x)); }
+
+vec3 combo(vec2 p) {
+  float v = uVar;
+  float t = uTime - uLook.x;   // この種類が始まってからの時間
+  // 種類ごとの1回の長さ（引き込まれる映像の周期にそろえる）
+  float T = v < 0.5 ? 21.0 : (v < 1.5 ? 20.0 : (v < 2.5 ? 20.0 : (v < 3.5 ? 24.0 : (v < 4.5 ? 18.0 : 24.0))));
+  float tc = mod(t, T);
+  float tA = v < 0.5 ? 3.6 : (v < 1.5 ? 4.0 : (v < 2.5 ? 4.0 : (v < 3.5 ? 10.4 : (v < 4.5 ? 4.6 : 4.0))));
+  float show = smoothstep(tA, tA + 1.2, tc);          // 入口の中に、気持ちいい映像が見えてくる
+  float grow = (tc - tA - 1.2) / 1.6;                 // 入口が画面いっぱいに広がる
+  vec3 outside = vec3(0.0);
+  vec2 c = vec2(0.0);
+  float r0 = 0.1;
+  float sv = 0.0;
+  if (v < 0.5) {
+    // 光の玉（7秒周期）→ 点の波
+    float z = luEase(fract(t / 7.0)); z = z * z;
+    r0 = exp(mix(-3.2, 1.4, z));
+    outside = tc < tA + 3.0 ? lureV(p, 0.0) : vec3(0.0);
+    float zA = luEase(fract((t - tc + tA + 1.2) / 7.0)); zA = zA * zA;
+    if (grow > 0.0) r0 = exp(mix(-3.2, 1.4, zA));
+    sv = 7.0;
+  } else if (v < 1.5) {
+    // 見つめる目 → 瞳の奥の歯車
+    vec2 look = 0.08 * vec2(sin(t * 0.37) + 0.4 * sin(t * 1.3), 0.6 * sin(t * 0.29));
+    look *= smoothstep(0.4, 0.6, fract(t / 9.0)) * (1.0 - smoothstep(0.85, 0.95, fract(t / 9.0)));
+    c = look * 0.85 * (1.0 - sat01(grow));
+    r0 = (0.13 + 0.03 * sin(t * 0.5)) * 0.85;
+    outside = lureV(p, 2.0);
+    sv = 2.0;
+  } else if (v < 2.5) {
+    // ひびが走るガラス玉 → 中で並び替わる色の棒
+    r0 = 0.42;
+    outside = lureV(p, 4.0);
+    sv = 1.0;
+  } else if (v < 3.5) {
+    // こぼれる一滴（12秒周期）→ 転がる玉
+    float f = sat01((fract(t / 12.0) - 0.8) / 0.2);
+    if (tc > tA) f = sat01((tA / 12.0 - 0.8) / 0.2 + 0.0);
+    f = clamp(f, 0.0, 1.0);
+    c = vec2(0.26 + 0.012, 0.25 - f * f * 0.9);
+    r0 = 0.02;
+    outside = lureV(p, 5.0);
+    sv = 5.0;
+  } else if (v < 4.5) {
+    // ふくらむ風船（9秒周期）→ ぷるぷるの玉
+    float ph = min(fract(t / 9.0), tA / 9.0);
+    if (tc > 9.0) ph = tA / 9.0;
+    float Rb = mix(0.1, 0.42, luEase(min(ph, tA / 9.0) / 0.6));
+    c = vec2(0.0, -0.2 + Rb * 0.2);
+    r0 = Rb;
+    outside = tc < 9.0 ? lureV(p, 6.0) : vec3(0.0);
+    sv = 4.0;
+  } else {
+    // 無限ズーム → 振り子の波
+    r0 = 0.04;
+    outside = lureV(p, 1.0);
+    sv = 0.0;
+  }
+  float R = grow > 0.0 ? cbGrow(r0, grow) : r0;
+  c *= 1.0 - luEase(grow);                            // 入口が真ん中へ寄りながら広がる
+  vec3 col = grow >= 1.0 ? satisV(p, sv) : cbPortal(p, outside, c, R, sv, show);
+  // 1回の終わりと始めは、ゆっくり暗くして、また明るく（点滅はしない）
+  col *= smoothstep(0.0, 0.8, tc) * smoothstep(T, T - 1.0, tc);
+  return col;
+}
+
 vec3 escapeTime(vec2 pos) {
   vec2 z;
   vec2 c;
@@ -1775,7 +2973,7 @@ void main() {
   vec2 pos = uCenter + p * uScale;
 
   // 0,1=マンデルブロ・ジュリア 2=ニュートン法 3=波の干渉 4=ボロノイ図 5=万華鏡
-  // 6=水の底の光 7=星雲 8=雪の結晶 9=シャボン玉 10=宝石の城 11=洞窟 12=大地 13=ワープ 14=没入の旅 15=極彩色の渦 16=やすらぎの景色
+  // 6=水の底の光 7=星雲 8=雪の結晶 9=シャボン玉 10=宝石の城 11=洞窟 12=大地 13=ワープ 14=没入の旅 15=極彩色の渦 16=やすらぎの景色 17=目が回る世界 18=気持ち悪い世界 19=気持ちいい世界 20=引き込まれる世界 21=引き込まれて気持ちいい
   vec3 col;
   if (uMode < 1.5) col = escapeTime(pos);
   else if (uMode < 2.5) col = newton(pos);
@@ -1792,6 +2990,11 @@ void main() {
   else if (uMode < 13.5) col = imWarp(pos);
   else if (uMode < 14.5) col = journey(pos);
   else if (uMode < 15.5) col = psy(pos);
-  else col = calm(pos) * uJ.y;
+  else if (uMode < 16.5) col = calm(pos) * uJ.y;
+  else if (uMode < 17.5) col = dizzy(pos) * uJ.y;
+  else if (uMode < 18.5) col = gross(pos) * uJ.y;
+  else if (uMode < 19.5) col = satis(pos) * uJ.y;
+  else if (uMode < 20.5) col = lure(pos) * uJ.y;
+  else col = combo(pos) * uJ.y;
   fragColor = vec4(pow(clamp(col, 0.0, 1.0), vec3(0.95)), 1.0);
 }

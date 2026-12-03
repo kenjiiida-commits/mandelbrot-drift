@@ -1,14 +1,14 @@
 Package: mandelbrot-drift
-Version: 2.2.1
+Version: 2.7.0
 Section: graphics
 Priority: optional
 Architecture: all
 Depends: python3, xdg-utils
 Maintainer: Kenji Iida (kenjiiida-commits) <kenjiiida-commits@users.noreply.github.com>
 Description: Mathematical patterns that keep changing smoothly
- Mandelbrot Drift draws 25 kinds of beautiful mathematical visuals on your
+ Mandelbrot Drift draws 30 kinds of beautiful mathematical visuals on your
  GPU: deep Mandelbrot zoom tours, Julia and Newton fractals, Voronoi,
  Penrose tiling, L-systems, reaction-diffusion, strange attractors,
  kaleidoscopes, 4D polytopes, immersive flights, psychedelic swirls and
  calm scenes (campfire, deep sea, rainy window, aurora, sea of clouds,
- lava lamp). Includes ambient sound and video recording.
+ lava lamp) dizzying optical illusions and creepy organic textures and oddly satisfying loops and eye-catching scenes that pull you into satisfying worlds. Includes ambient sound and video recording.
