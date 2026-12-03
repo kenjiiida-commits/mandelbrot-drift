@@ -9,6 +9,7 @@ import 'package:flutter/scheduler.dart';
 import 'package:flutter/services.dart';
 
 import 'package:sensors_plus/sensors_plus.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import 'drift.dart';
 import 'recorder.dart';
@@ -47,6 +48,18 @@ class _DriftPageState extends State<DriftPage> with SingleTickerProviderStateMix
   final SoundEngine sound = SoundEngine();
   StreamSubscription<AccelerometerEvent>? accel;
   int lastScape = -1;
+
+  // 覚えておくこと（お気に入り・前回の続き・隅の文字）
+  SharedPreferences? prefs;
+  List<String> favs = [];
+  final Set<int> openCats = {};
+  String _lastSaved = '';
+  double _saveTimer = 0;
+
+  // おやすみタイマー
+  static const timers = [0, 15, 30, 60];
+  int timerIdx = 0;
+  DateTime? sleepAt;
   double _syncTimer = 0;
   ui.FragmentShader? shader;
   String? error;
@@ -78,6 +91,12 @@ class _DriftPageState extends State<DriftPage> with SingleTickerProviderStateMix
         lastScape = drift.scape;
         sound.setScape(lastScape);
       }
+      _saveTimer += dt;
+      if (_saveTimer > 1.5) {
+        _saveTimer = 0;
+        _remember();
+      }
+      _sleepTick();
       // 気持ちいい世界の音は、2秒ごとに映像とのずれを直す
       _syncTimer += dt;
       if (_syncTimer > 2 && drift.playing) {
@@ -89,6 +108,7 @@ class _DriftPageState extends State<DriftPage> with SingleTickerProviderStateMix
     showUi();
     sound.init();
     sound.clock = () => drift.ptime;
+    _loadPrefs();
     WidgetsBinding.instance.addObserver(this);
     // スマホの傾き（加速度センサー）を受け取る
     try {
@@ -132,6 +152,11 @@ class _DriftPageState extends State<DriftPage> with SingleTickerProviderStateMix
   }
 
   void showUi() {
+    // おやすみ中に画面をさわったら、また動き出す
+    if (drift.sleeping) {
+      drift.sleeping = false;
+      drift.playing = true;
+    }
     hideTimer?.cancel();
     if (!uiVisible) setState(() => uiVisible = true);
     hideTimer = Timer(const Duration(seconds: 4), () {
@@ -144,9 +169,189 @@ class _DriftPageState extends State<DriftPage> with SingleTickerProviderStateMix
     showUi();
   }
 
+  // ───────────── 覚えておく：お気に入り・前回の続き ─────────────
+
+  Future<void> _loadPrefs() async {
+    try {
+      final p = await SharedPreferences.getInstance();
+      prefs = p;
+      favs = p.getStringList('favs') ?? [];
+      recSettings.mark = p.getString('mark') ?? '';
+      final pat = p.getInt('pattern') ?? 0;
+      final v = p.getInt('variant') ?? -1;
+      final pal = p.getInt('palette') ?? 0;
+      final sp = p.getInt('speed') ?? 0;
+      drift.autoCycle = p.getBool('autoCycle') ?? drift.autoCycle;
+      if (pal > 0 && pal < palettes.length) {
+        drift.palIdx = pal;
+        drift.palFrom = palettes[pal];
+      }
+      if (sp > 0 && sp < speeds.length) {
+        speedIdx = sp;
+        drift.speed = speeds[sp];
+      }
+      if (pat > 0 && pat < patternList.length) {
+        if (v >= 0 && v < Drift.namesFor(pat).length && _hasVar(pat)) {
+          drift.requestVariant(pat, v);
+        } else {
+          drift.requestPattern(pat);
+        }
+        drift.kHold = p.getBool('hold') ?? false;
+      }
+      if (mounted) setState(() {});
+    } catch (e) {
+      debugPrint('設定を読めませんでした: $e');
+    }
+  }
+
+  void _remember() {
+    final p = prefs;
+    if (p == null) return;
+    final pat = drift.targetPattern;
+    final v = drift.targetVariant;
+    final key = '$pat/$v/${drift.kHold}/${drift.palIdx}/$speedIdx/${drift.autoCycle}';
+    if (key == _lastSaved) return;
+    _lastSaved = key;
+    p.setInt('pattern', pat);
+    p.setInt('variant', v);
+    p.setBool('hold', drift.kHold);
+    p.setInt('palette', drift.palIdx);
+    p.setInt('speed', speedIdx);
+    p.setBool('autoCycle', drift.autoCycle);
+  }
+
+  void _toggleFav(String k) {
+    favs = favs.contains(k) ? (favs.where((x) => x != k).toList()) : [...favs, k];
+    prefs?.setStringList('favs', favs);
+  }
+
+  // ───────────── おやすみタイマー ─────────────
+
+  void _sleepTick() {
+    final at = sleepAt;
+    if (at == null || DateTime.now().isBefore(at)) return;
+    sleepAt = null;
+    timerIdx = 0;
+    drift.sleeping = true;
+    drift.playing = false;
+    if (sound.enabled) sound.toggle();
+    if (mounted) setState(() {});
+  }
+
+  String get _timerLabel {
+    final at = sleepAt;
+    if (at == null) return drift.sleeping ? 'おやすみ中' : 'タイマー';
+    final left = at.difference(DateTime.now()).inSeconds;
+    return 'タイマー 残り${math.max(1, (left / 60).ceil())}分';
+  }
+
+  void _nextTimer() {
+    timerIdx = (timerIdx + 1) % timers.length;
+    final m = timers[timerIdx];
+    sleepAt = m == 0 ? null : DateTime.now().add(Duration(minutes: m));
+    if (m > 0) {
+      ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+        SnackBar(content: Text('$m分後に、ゆっくり暗くなって止まります'), duration: const Duration(seconds: 2)),
+      );
+    }
+  }
+
+  // ───────────── メニュー：分類・お気に入り ─────────────
+
+  static const cats = <(String, List<int>)>[
+    ('数学の模様', [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 17, 18]),
+    ('万華鏡と極彩色', [11, 16, 23]),
+    ('自然とやすらぎ', [12, 13, 14, 15, 24]),
+    ('没入の旅', [19, 20, 21, 22]),
+    ('不思議な世界', [25, 26]),
+    ('気持ちいい・引き込まれる', [27, 28, 29]),
+  ];
+
+  static bool _hasVar(int i) => const [11, 16, 22, 23, 24, 25, 26, 27, 28, 29].contains(i);
+
+  String _patLabel(int i) {
+    if (!_hasVar(i)) return patternList[i].name;
+    final n = Drift.namesFor(i).length;
+    final base = const {
+      11: '万華鏡',
+      16: '宝石の城',
+      22: '没入の旅',
+      23: '極彩色の渦',
+      24: 'やすらぎの景色',
+      25: '目が回る世界',
+      26: '気持ち悪い世界',
+      27: '気持ちいい世界',
+      28: '引き込まれる世界',
+      29: '引き込まれて気持ちいい',
+    }[i];
+    return '$base（$n種類を順番に）';
+  }
+
+  /// メニューの1行（右に ✓ と ☆）
+  Widget _menuRow(BuildContext ctx, StateSetter setSheet, String label, bool checked, String favKey,
+      {bool indent = false, required VoidCallback onTap}) {
+    final fav = favs.contains(favKey);
+    return ListTile(
+      dense: indent,
+      contentPadding: EdgeInsets.only(left: indent ? 40 : 16, right: 4),
+      title: Text(label),
+      trailing: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          if (checked) Icon(Icons.check, size: indent ? 18.0 : 22.0),
+          IconButton(
+            icon: Icon(fav ? Icons.star : Icons.star_border, color: fav ? const Color(0xFFFFCF3F) : Colors.white38),
+            onPressed: () => setSheet(() => _toggleFav(favKey)),
+          ),
+        ],
+      ),
+      onTap: () {
+        onTap();
+        Navigator.pop(ctx);
+      },
+    );
+  }
+
+  List<Widget> _patRows(BuildContext ctx, StateSetter setSheet, int i) {
+    return [
+      _menuRow(ctx, setSheet, _patLabel(i), i == drift.targetPattern, '$i', onTap: () => drift.requestPattern(i)),
+      if (_hasVar(i))
+        for (var v = 0; v < Drift.namesFor(i).length; v++)
+          _menuRow(ctx, setSheet, '・${Drift.namesFor(i)[v]}', drift.pattern == i && drift.variant == v, '$i:$v',
+              indent: true, onTap: () => drift.requestVariant(i, v)),
+    ];
+  }
+
+  List<Widget> _favRows(BuildContext ctx, StateSetter setSheet) {
+    final out = <Widget>[];
+    for (final k in favs) {
+      final parts = k.split(':');
+      final i = int.tryParse(parts[0]) ?? -1;
+      if (i < 0 || i >= patternList.length) continue;
+      if (parts.length == 1) {
+        out.add(_menuRow(ctx, setSheet, patternList[i].name, i == drift.targetPattern, k, onTap: () => drift.requestPattern(i)));
+      } else {
+        final v = int.tryParse(parts[1]) ?? -1;
+        if (v < 0 || v >= Drift.namesFor(i).length) continue;
+        out.add(_menuRow(ctx, setSheet, '${patternList[i].name}：${Drift.namesFor(i)[v]}',
+            drift.pattern == i && drift.variant == v, k, onTap: () {
+          drift.requestVariant(i, v);
+          drift.kHold = true; // お気に入りの種類は、そのまま見続ける
+        }));
+      }
+    }
+    return out;
+  }
+
   /// 模様を選ぶメニュー
   void _openMenu() {
     hideTimer?.cancel();
+    // いまの模様が入っている分類を開いておく
+    if (openCats.isEmpty) {
+      for (var ci = 0; ci < cats.length; ci++) {
+        if (cats[ci].$2.contains(drift.pattern)) openCats.add(ci);
+      }
+    }
     showModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
@@ -165,48 +370,26 @@ class _DriftPageState extends State<DriftPage> with SingleTickerProviderStateMix
                   onChanged: (v) => setSheet(() => drift.autoCycle = v),
                 ),
                 const Divider(height: 1),
-                for (var i = 0; i < patternList.length; i++) ...[
-                  ListTile(
-                    title: Text(i == 11
-                        ? '万華鏡（${Drift.kNames.length}種類を順番に）'
-                        : (i == 16
-                            ? '宝石の城（${Drift.castleNames.length}種類を順番に）'
-                            : (i == 22
-                                ? '没入の旅（${Drift.journeyNames.length}種類を順番に）'
-                                : (i == 23
-                                    ? '極彩色の渦（${Drift.psyNames.length}種類を順番に）'
-                                    : (i == 24
-                                        ? 'やすらぎの景色（${Drift.calmNames.length}種類を順番に）'
-                                        : (i == 25
-                                            ? '目が回る世界（${Drift.dizzyNames.length}種類を順番に）'
-                                            : (i == 26
-                                                ? '気持ち悪い世界（${Drift.grossNames.length}種類を順番に）'
-                                                : (i == 27
-                                                    ? '気持ちいい世界（${Drift.satisNames.length}種類を順番に）'
-                                                    : (i == 28
-                                                        ? '引き込まれる世界（${Drift.lureNames.length}種類を順番に）'
-                                                        : (i == 29 ? '引き込まれて気持ちいい（${Drift.comboNames.length}種類を順番に）' : patternList[i].name)))))))))),
-                    trailing: i == drift.pattern ? const Icon(Icons.check) : null,
-                    onTap: () {
-                      drift.requestPattern(i);
-                      Navigator.pop(ctx);
-                    },
-                  ),
-                  if (i == 11 || i == 16 || i == 22 || i == 23 || i == 24 || i == 25 || i == 26 || i == 27 || i == 28 || i == 29)
-                    for (var v = 0; v < Drift.namesFor(i).length; v++)
-                      ListTile(
-                        dense: true,
-                        contentPadding: const EdgeInsets.only(left: 40, right: 16),
-                        title: Text('・${Drift.namesFor(i)[v]}'),
-                        trailing: (drift.pattern == i && drift.variant == v)
-                            ? const Icon(Icons.check, size: 18)
-                            : null,
-                        onTap: () {
-                          drift.requestVariant(i, v);
-                          Navigator.pop(ctx);
-                        },
-                      ),
+                if (favs.isNotEmpty) ...[
+                  const ListTile(dense: true, title: Text('★ お気に入り', style: TextStyle(fontWeight: FontWeight.w600))),
+                  ..._favRows(ctx, setSheet),
+                  const Divider(height: 1),
                 ],
+                for (var ci = 0; ci < cats.length; ci++) ...[
+                  ListTile(
+                    title: Text('${openCats.contains(ci) ? '▼' : '▶'} ${cats[ci].$1}',
+                        style: const TextStyle(fontWeight: FontWeight.w600, color: Color(0xFFCFD8FF))),
+                    trailing: Text('${cats[ci].$2.length}種類', style: const TextStyle(color: Colors.white54)),
+                    onTap: () => setSheet(() => openCats.contains(ci) ? openCats.remove(ci) : openCats.add(ci)),
+                  ),
+                  if (openCats.contains(ci))
+                    for (final i in cats[ci].$2) ..._patRows(ctx, setSheet, i),
+                ],
+                const Padding(
+                  padding: EdgeInsets.fromLTRB(16, 8, 16, 12),
+                  child: Text('☆を押すとお気に入りに入ります。お気に入りの種類を選ぶと「ずっと見る」になります。',
+                      style: TextStyle(fontSize: 12, color: Colors.white54)),
+                ),
               ],
             ),
           ),
@@ -309,6 +492,7 @@ class _DriftPageState extends State<DriftPage> with SingleTickerProviderStateMix
                     if (drift.usesTilt)
                       _btn(drift.tiltOn ? '見回す：オン' : '見回す：オフ', () => drift.toggleTilt()),
                     _btn(sound.enabled ? '音：オン' : '音：オフ', () => sound.toggle()),
+                    _btn(_timerLabel, _nextTimer),
                     _btn('● 録画', _openRecord, direct: true),
                   ],
                 ),
@@ -327,7 +511,16 @@ class _DriftPageState extends State<DriftPage> with SingleTickerProviderStateMix
       context: context,
       backgroundColor: const Color(0xF0141418),
       isScrollControlled: true,
-      builder: (_) => RecordSheet(settings: recSettings, onStart: _record),
+      builder: (_) => RecordSheet(
+        settings: recSettings,
+        onStart: _record,
+        onShorts: () {
+          if (drift.hasVariants) drift.kHold = true;
+          _record();
+        },
+        onSnapshot: _snapshot,
+        onMark: (v) => prefs?.setString('mark', v),
+      ),
     ).whenComplete(showUi);
   }
 
@@ -361,6 +554,69 @@ class _DriftPageState extends State<DriftPage> with SingleTickerProviderStateMix
   }
 
   String _two(int v) => v.toString().padLeft(2, '0');
+
+  /// 動画の隅に文字（チャンネル名など）を入れる。ショートは下にボタンが重なるので右上、ふつうは右下
+  void _drawMark(Canvas canvas, Size size, bool shorts, String text) {
+    final t = text.trim();
+    if (t.isEmpty) return;
+    final fs = size.height * 0.024;
+    final tp = TextPainter(
+      text: TextSpan(
+        text: t,
+        style: TextStyle(
+          fontSize: fs,
+          fontWeight: FontWeight.w600,
+          color: const Color(0xC8FFFFFF),
+          shadows: [Shadow(color: const Color(0x99000000), blurRadius: fs * 0.3)],
+        ),
+      ),
+      textDirection: TextDirection.ltr,
+    )..layout();
+    final pad = fs * 0.9;
+    final y = shorts ? pad * 1.4 : size.height - pad - tp.height;
+    tp.paint(canvas, Offset(size.width - pad - tp.width, y));
+  }
+
+  /// いまの画面を、いちばん高い画質で1枚描いて PNG で保存する
+  Future<void> _snapshot() async {
+    final sh = shader;
+    if (sh == null) return;
+    final mq = MediaQuery.of(context);
+    final screen = mq.size;
+    final dpr = mq.devicePixelRatio;
+    final longSide = math.max(screen.width, screen.height) * dpr;
+    final f = longSide > 2560 ? 2560 / longSide : 1.0;
+    final w = (screen.width * dpr * f).round(), h = (screen.height * dpr * f).round();
+    final savedScale = drift.renderScale;
+    drift.renderScale = 1;
+    String? path;
+    Object? failure;
+    try {
+      final pr = ui.PictureRecorder();
+      final canvas = Canvas(pr);
+      canvas.scale(w / screen.width, h / screen.height);
+      FractalPainter(shader: sh, drift: drift, dpr: w / screen.width).paint(canvas, screen);
+      final pic = pr.endRecording();
+      final img = await pic.toImage(w, h);
+      pic.dispose();
+      final png = await img.toByteData(format: ui.ImageByteFormat.png);
+      img.dispose();
+      final t = DateTime.now();
+      final name = 'mandelbrot_drift_${t.year}${_two(t.month)}${_two(t.day)}_'
+          '${_two(t.hour)}${_two(t.minute)}${_two(t.second)}.png';
+      path = await RecorderChannel.saveImage(png!.buffer.asUint8List(), name);
+    } catch (e) {
+      failure = e;
+    } finally {
+      drift.renderScale = savedScale;
+    }
+    if (!mounted) return;
+    if (failure != null || path == null) {
+      _recordDone('静止画を保存できませんでした', '${failure ?? ''}', false);
+    } else {
+      _recordDone('静止画を保存しました', '$path\n（$w×$h）\n\nギャラリー（フォト）アプリの「MandelbrotDrift」フォルダにあります。', true);
+    }
+  }
 
   /// 秒数を「1時間5分」「12分」「40秒」のように書く
   String _dur(double sec) {
@@ -450,6 +706,7 @@ class _DriftPageState extends State<DriftPage> with SingleTickerProviderStateMix
         final canvas = Canvas(pr);
         canvas.scale(kx, ky);
         painter.paint(canvas, logical);
+        _drawMark(canvas, logical, s.shorts, s.mark);
         final pic = pr.endRecording();
         final img = await pic.toImage(w, h);
         pic.dispose();

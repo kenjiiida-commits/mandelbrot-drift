@@ -134,6 +134,13 @@ class Drift extends ChangeNotifier {
   int pattern = 0;
   int _pending = -1;
   double fade = 0; // 切り替え時の暗転（0〜1）
+  bool sleeping = false; // おやすみタイマーで暗くなっているところ
+
+  /// 切り替え中なら行き先の模様、そうでなければいまの模様
+  int get targetPattern => _pending >= 0 ? _pending : pattern;
+
+  /// 切り替え中なら行き先の種類、そうでなければいまの種類（種類のない模様は -1）
+  int get targetVariant => _pending >= 0 ? _vNext : (hasVariants ? variant : -1);
   bool autoCycle = false; // おまかせで次々と切り替える
   double _cycleTime = 0;
   double ptime = 0; // この模様に切り替わってからの時間
@@ -568,6 +575,10 @@ class Drift extends ChangeNotifier {
       }
     }
 
+    // おやすみタイマーが切れたら、8秒かけて暗くする
+    if (sleeping) {
+      fade = math.min(1.0, fade + raw / 8);
+    } else
     // 切り替え：0.6秒かけて暗くし、切り替えてから0.8秒かけて明るくする
     if (_pending >= 0) {
       fade = math.min(1.0, fade + raw / 0.6);

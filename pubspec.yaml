@@ -1,7 +1,7 @@
 name: mandelbrot_drift
 description: スマホのGPUでマンデルブロ集合を描き続けるアプリ
 publish_to: 'none'
-version: 2.8.0+2633800
+version: 2.9.0+2633804
 
 environment:
   sdk: ^3.4.0
@@ -11,6 +11,7 @@ dependencies:
     sdk: flutter
   sensors_plus: any   # スマホの傾き（加速度センサー）
   audioplayers: any   # 環境音を鳴らす
+  shared_preferences: any   # お気に入り・前回の続きを覚えておく
 
 dev_dependencies:
   flutter_test:

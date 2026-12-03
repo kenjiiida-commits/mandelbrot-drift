@@ -1,6 +1,12 @@
 package PACKAGE_NAME
 
+import android.content.ContentValues
 import android.content.Intent
+import android.net.Uri
+import android.os.Build
+import android.os.Environment
+import android.provider.MediaStore
+import java.io.File
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
@@ -56,6 +62,18 @@ class MainActivity : FlutterActivity() {
                     lastShare = r?.shareIntent()
                     path
                 }
+                "saveImage" -> work(result) {
+                    val png = call.argument<ByteArray>("png") ?: throw IllegalStateException("画像がありません")
+                    val (label, uri) = saveImage(png, call.argument<String>("name") ?: "image.png")
+                    lastShare = uri?.let {
+                        Intent(Intent.ACTION_SEND).apply {
+                            type = "image/png"
+                            putExtra(Intent.EXTRA_STREAM, it)
+                            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                        }
+                    }
+                    label
+                }
                 "share" -> {
                     val i = lastShare
                     if (i != null) startActivity(Intent.createChooser(i, "動画を共有"))
@@ -64,6 +82,29 @@ class MainActivity : FlutterActivity() {
                 else -> result.notImplemented()
             }
         }
+    }
+
+    /** 静止画（PNG）をギャラリーの Pictures/MandelbrotDrift に保存する */
+    private fun saveImage(png: ByteArray, name: String): Pair<String, Uri?> {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            val values = ContentValues()
+            values.put(MediaStore.Images.Media.DISPLAY_NAME, name)
+            values.put(MediaStore.Images.Media.MIME_TYPE, "image/png")
+            values.put(MediaStore.Images.Media.RELATIVE_PATH, Environment.DIRECTORY_PICTURES + "/MandelbrotDrift")
+            values.put(MediaStore.Images.Media.IS_PENDING, 1)
+            val uri = contentResolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values)
+                ?: throw IllegalStateException("ギャラリーに保存できませんでした")
+            contentResolver.openOutputStream(uri)?.use { it.write(png) }
+            values.clear()
+            values.put(MediaStore.Images.Media.IS_PENDING, 0)
+            contentResolver.update(uri, values, null, null)
+            return Pair("Pictures/MandelbrotDrift/$name", uri)
+        }
+        val dir = File(getExternalFilesDir(Environment.DIRECTORY_PICTURES), "MandelbrotDrift")
+        dir.mkdirs()
+        val f = File(dir, name)
+        f.writeBytes(png)
+        return Pair(f.absolutePath, null)
     }
 
     /** 重い処理は別の流れで行い、終わったら結果を返す（画面を止めないため） */

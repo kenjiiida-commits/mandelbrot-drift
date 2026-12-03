@@ -10,6 +10,7 @@ class RecordSettings {
   int seconds = 30;
   int fps = 30;
   bool audio = true;
+  String mark = ''; // 動画の隅に入れる文字（チャンネル名など）
 }
 
 /// Android 側（Kotlin の VideoRecorder）とのやりとり
@@ -49,13 +50,20 @@ class RecorderChannel {
       _ch.invokeMethod<String>('finish', {'cancel': cancel});
 
   static Future<bool> share() async => (await _ch.invokeMethod<bool>('share')) ?? false;
+
+  /// PNG の画像をギャラリー（Pictures/MandelbrotDrift）に保存する。保存した場所を返す
+  static Future<String?> saveImage(Uint8List png, String name) =>
+      _ch.invokeMethod<String>('saveImage', {'png': png, 'name': name});
 }
 
 /// 録画の設定を選ぶ画面（下から出てくるシート）
 class RecordSheet extends StatefulWidget {
-  const RecordSheet({super.key, required this.settings, required this.onStart});
+  const RecordSheet({super.key, required this.settings, required this.onStart, required this.onShorts, required this.onSnapshot, required this.onMark});
   final RecordSettings settings;
   final VoidCallback onStart;
+  final VoidCallback onShorts; // ショート用おまかせ
+  final VoidCallback onSnapshot; // 静止画を保存
+  final ValueChanged<String> onMark; // 隅の文字が変わった
 
   @override
   State<RecordSheet> createState() => _RecordSheetState();
@@ -129,13 +137,53 @@ class _RecordSheetState extends State<RecordSheet> {
               ),
             ),
             Padding(
-              padding: const EdgeInsets.fromLTRB(20, 4, 20, 16),
+              padding: const EdgeInsets.fromLTRB(20, 4, 20, 8),
+              child: TextFormField(
+                initialValue: s.mark,
+                maxLength: 40,
+                decoration: const InputDecoration(
+                  labelText: '動画の隅に入れる文字（チャンネル名など。空なら入れません）',
+                  hintText: '例：いいだけんじ',
+                ),
+                onChanged: (v) {
+                  s.mark = v;
+                  widget.onMark(v);
+                },
+              ),
+            ),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(20, 0, 20, 6),
+              child: FilledButton.tonalIcon(
+                icon: const Icon(Icons.auto_awesome),
+                label: const Text('ショート用おまかせ（ずっと見る・縦・30秒・音あり）'),
+                onPressed: () {
+                  s.shorts = true;
+                  s.seconds = 30;
+                  s.audio = true;
+                  Navigator.pop(context);
+                  widget.onShorts();
+                },
+              ),
+            ),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(20, 0, 20, 6),
               child: FilledButton.icon(
                 icon: const Icon(Icons.fiber_manual_record, color: Colors.redAccent),
                 label: const Text('録画を始める'),
                 onPressed: () {
                   Navigator.pop(context);
                   widget.onStart();
+                },
+              ),
+            ),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(20, 0, 20, 16),
+              child: OutlinedButton.icon(
+                icon: const Icon(Icons.image_outlined),
+                label: const Text('いまの画面を静止画（PNG）で保存'),
+                onPressed: () {
+                  Navigator.pop(context);
+                  widget.onSnapshot();
                 },
               ),
             ),

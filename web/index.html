@@ -33,6 +33,13 @@
   #menu .row:active{background:rgba(255,255,255,.08)}
   #menu .sub{font-size:12px;color:#aaa;display:block;margin-top:2px}
   #menu hr{border:0;border-top:1px solid rgba(255,255,255,.12);margin:4px 0}
+  #menu .cat{font-weight:600;color:#cfd8ff;padding:12px 20px}
+  #menu .right{display:flex;align-items:center;gap:10px}
+  #menu .row>span:first-child{flex:1;min-width:0;white-space:normal}
+  #menu .right{flex:none}
+  #menu .star{font-size:20px;color:#777;padding:2px 6px;cursor:pointer}
+  #menu .star.on{color:#ffcf3f}
+  #rec input[type=text]{width:100%;box-sizing:border-box;padding:10px 12px;border-radius:10px;border:1px solid #444;background:#222;color:#fff;font-size:14px}
   .sw{width:44px;height:26px;border-radius:13px;background:#555;position:relative;flex:none;transition:background .2s}
   .sw::after{content:"";position:absolute;top:3px;left:3px;width:20px;height:20px;border-radius:50%;background:#fff;transition:left .2s}
   .sw.on{background:#4c8dff}.sw.on::after{left:21px}
@@ -68,6 +75,7 @@
   <button id="bPlay">一時停止</button>
   <button id="bHold" style="display:none">ずっと見る</button>
   <button id="bSound">音：オフ</button>
+  <button id="bTimer">タイマー</button>
   <button id="bRec">● 録画</button>
   <button id="bFull">全画面</button>
 </div>
@@ -84,7 +92,11 @@
   <div class="lab">音</div>
   <div class="chips" data-k="audio"><button data-v="1">環境音を入れる</button><button data-v="0">音なし</button></div>
   <div class="note">見えている映像をそのまま録ります（ボタンや文字は映りません）。録画中は画質を最高に固定します。できた動画は「ダウンロード」フォルダに保存されます。<br>録画中は、この窓を最小化したり、ほかの窓で完全に隠したりしないでください（映像が止まります）。10分を超える動画は、ファイルが大きくなりすぎないよう画質を少し下げます（1時間で約3GB）。</div>
+  <div class="lab">動画の隅に入れる文字（チャンネル名など。空なら入れません）</div>
+  <input id="recMark" type="text" placeholder="例：いいだけんじ" maxlength="40">
+  <button class="go" id="recShort" style="background:#3b6fd8">★ ショート用おまかせ（ずっと見る・縦・30秒・音あり）</button>
   <button class="go" id="recGo">● 録画を始める</button>
+  <button class="go" id="snapGo" style="background:rgba(255,255,255,.14)">いまの画面を静止画（PNG）で保存</button>
 </div>
 <div id="recBadge"><i></i><span id="recTime">録画中</span><button id="recStop">止める</button></div>
 <div id="toast"></div>
@@ -3976,7 +3988,7 @@ function resize(){
   if(cv.width!==cw||cv.height!==ch){ cv.width=cw; cv.height=ch; } }
 addEventListener('resize', resize); resize();
 function adjustQuality(raw){
-  if(REC.on) return;
+  if(REC.on || S.snap>0) return;
   if(raw>0){ avg=avg*0.9+raw*1000*0.1; best=Math.min(best,avg); }
   sinceAdj+=raw; holdUp=Math.max(0,holdUp-raw);
   if(sinceAdj<0.8) return;
@@ -3995,7 +4007,9 @@ let last=performance.now();
 function frame(now){
   const raw=Math.min(0.1,Math.max(0,(now-last)/1000)); last=now;
   adjustQuality(raw);
-  if(S.pending>=0){ S.fade=Math.min(1,S.fade+raw/0.6); if(S.fade>=1){ apply(S.pending); S.pending=-1; } }
+  sleepTick(now, raw);
+  if(S.sleeping) S.fade=Math.min(1,S.fade+raw/8);   // おやすみタイマー：8秒かけて暗くする
+  else if(S.pending>=0){ S.fade=Math.min(1,S.fade+raw/0.6); if(S.fade>=1){ apply(S.pending); S.pending=-1; } }
   else if(S.fade>0) S.fade=Math.max(0,S.fade-raw/0.8);
   $('fade').style.opacity=S.fade;
 
@@ -4041,6 +4055,8 @@ function frame(now){
   S.syncT=(S.syncT||0)+raw; if(S.syncT>2){ S.syncT=0; if(S.playing) Sound.resync(); }
   updateInfo();
   if(REC.on) recCapture();
+  if(S.snap>0){ S.snap--; if(S.snap===0) snapSave(); }
+  rememberTick(now);
   requestAnimationFrame(frame);
 }
 
@@ -4093,29 +4109,55 @@ function updateButtons(){
   $('bHold').textContent = S.kHold ? 'ずっと見る：オン' : 'ずっと見る';
 }
 function on(el,fn){ el.addEventListener('pointerdown',e=>e.stopPropagation()); el.addEventListener('click',e=>{ e.stopPropagation(); fn(); updateButtons(); showUI(); }); }
+// ───────── メニュー：分類・お気に入り ─────────
+function store(k,v){ try{ localStorage.setItem(k,JSON.stringify(v)); }catch(e){} }
+function restore(k,d){ try{ const v=localStorage.getItem(k); return v==null?d:JSON.parse(v); }catch(e){ return d; } }
+const CATS=[['数学の模様',[0,1,2,3,4,5,6,7,8,9,10,17,18]],['万華鏡と極彩色',[11,16,23]],['自然とやすらぎ',[12,13,14,15,24]],
+  ['没入の旅',[19,20,21,22]],['不思議な世界',[25,26]],['気持ちいい・引き込まれる',[27,28,29]]];
+const VARP=[11,16,22,23,24,25,26,27,28,29];
+let FAVS=restore('md_favs',[]);
+const openCats=new Set();
+function patLabel(i){
+  const L={11:['万華鏡',K_NAMES],16:['宝石の城',C_NAMES],22:['没入の旅',J_NAMES],23:['極彩色の渦',P_NAMES],24:['やすらぎの景色',L_NAMES],
+    25:['目が回る世界',D_NAMES],26:['気持ち悪い世界',G_NAMES],27:['気持ちいい世界',S_NAMES],28:['引き込まれる世界',R_NAMES],29:['引き込まれて気持ちいい',X_NAMES]}[i];
+  return L ? `${L[0]}（${L[1].length}種類を順番に）` : PATTERNS[i].name; }
+function toggleFav(k){ FAVS = FAVS.includes(k) ? FAVS.filter(x=>x!==k) : FAVS.concat([k]); store('md_favs',FAVS); }
+function menuRow(label, check, favK, indent, action){
+  const b=document.createElement('button'); b.className='row';
+  if(indent) b.style.cssText='padding:10px 20px 10px 44px;font-size:14px';
+  b.innerHTML='<span></span><span class="right"><span class="ck"></span><span class="star"></span></span>';
+  b.firstChild.textContent=label; b.querySelector('.ck').textContent=check?'✓':'';
+  const st=b.querySelector('.star'); const fav=FAVS.includes(favK); st.textContent=fav?'★':'☆'; if(fav) st.classList.add('on');
+  st.addEventListener('click',e=>{ e.stopPropagation(); const m=$('menu'), y=m.scrollTop; toggleFav(favK); buildMenu(); m.scrollTop=y; });
+  on(b,action); return b; }
+function patRows(m,i,indent){
+  const cur=(S.pending>=0?S.pending:S.pattern);
+  m.appendChild(menuRow(patLabel(i), i===cur, ''+i, indent, ()=>{ requestPattern(i); closeMenu(); }));
+  if(VARP.includes(i)) namesFor(i).forEach((n,v)=>m.appendChild(menuRow('・'+n, S.pattern===i&&S.pending<0&&kVar()===v, i+':'+v, true, ()=>{ requestVariant(i,v); closeMenu(); }))); }
 function buildMenu(){
   const m=$('menu'); m.innerHTML='';
   const auto=document.createElement('button'); auto.className='row';
   auto.innerHTML='<span>おまかせで次々と切り替える<span class="sub">約45秒ごとに次の模様へ</span></span><span class="sw'+(S.autoCycle?' on':'')+'"></span>';
   on(auto,()=>{ S.autoCycle=!S.autoCycle; S.cycle=0; buildMenu(); });
   m.appendChild(auto); m.appendChild(document.createElement('hr'));
-  PATTERNS.forEach((p,i)=>{ const b=document.createElement('button'); b.className='row';
-    b.innerHTML='<span></span><span>'+(i===(S.pending>=0?S.pending:S.pattern)?'✓':'')+'</span>'; b.firstChild.textContent=p.name;
-    if(i===11) b.firstChild.textContent=`万華鏡（${K_NAMES.length}種類を順番に）`;
-    if(i===16) b.firstChild.textContent=`宝石の城（${C_NAMES.length}種類を順番に）`;
-    if(i===22) b.firstChild.textContent=`没入の旅（${J_NAMES.length}種類を順番に）`;
-    if(i===23) b.firstChild.textContent=`極彩色の渦（${P_NAMES.length}種類を順番に）`;
-    if(i===24) b.firstChild.textContent=`やすらぎの景色（${L_NAMES.length}種類を順番に）`;
-    if(i===25) b.firstChild.textContent=`目が回る世界（${D_NAMES.length}種類を順番に）`;
-    if(i===26) b.firstChild.textContent=`気持ち悪い世界（${G_NAMES.length}種類を順番に）`;
-    if(i===27) b.firstChild.textContent=`気持ちいい世界（${S_NAMES.length}種類を順番に）`;
-    if(i===28) b.firstChild.textContent=`引き込まれる世界（${R_NAMES.length}種類を順番に）`;
-    if(i===29) b.firstChild.textContent=`引き込まれて気持ちいい（${X_NAMES.length}種類を順番に）`;
-    on(b,()=>{ requestPattern(i); closeMenu(); }); m.appendChild(b);
-    if(i===11 || i===16 || i===22 || i===23 || i===24 || i===25 || i===26 || i===27 || i===28 || i===29) namesFor(i).forEach((n,v)=>{ const c=document.createElement('button'); c.className='row';
-      c.style.cssText='padding:10px 20px 10px 44px;font-size:14px';
-      c.innerHTML='<span></span><span>'+(S.pattern===i&&S.pending<0&&kVar()===v?'✓':'')+'</span>'; c.firstChild.textContent='・'+n;
-      on(c,()=>{ requestVariant(i,v); closeMenu(); }); m.appendChild(c); }); });
+  // お気に入り（☆を押すと、ここに並ぶ）
+  if(FAVS.length){
+    const h=document.createElement('div'); h.className='row cat'; h.textContent='★ お気に入り'; m.appendChild(h);
+    FAVS.forEach(k=>{ const [i,v]=k.split(':').map(Number);
+      if(!(i>=0 && i<PATTERNS.length)) return;
+      if(isNaN(v)) m.appendChild(menuRow(PATTERNS[i].name, i===S.pattern&&S.pending<0, k, false, ()=>{ requestPattern(i); closeMenu(); }));
+      else if(v<namesFor(i).length) m.appendChild(menuRow(PATTERNS[i].name+'：'+namesFor(i)[v], S.pattern===i&&S.pending<0&&kVar()===v, k, false, ()=>{ requestVariant(i,v); S.kHold=true; closeMenu(); })); });
+    m.appendChild(document.createElement('hr'));
+  }
+  // 分類ごと（見出しを押すと開く・閉じる）
+  if(!openCats.size) CATS.forEach((c,ci)=>{ if(c[1].includes(S.pattern)) openCats.add(ci); });
+  CATS.forEach((c,ci)=>{ const open=openCats.has(ci);
+    const h=document.createElement('button'); h.className='row cat';
+    h.innerHTML='<span></span><span></span>'; h.firstChild.textContent=(open?'▼ ':'▶ ')+c[0]; h.lastChild.textContent=c[1].length+'種類';
+    on(h,()=>{ const y=m.scrollTop; open?openCats.delete(ci):openCats.add(ci); buildMenu(); m.scrollTop=y; }); m.appendChild(h);
+    if(open) c[1].forEach(i=>patRows(m,i,false)); });
+  const tip=document.createElement('div'); tip.style.cssText='font-size:12px;color:#888;padding:10px 20px';
+  tip.textContent='☆を押すとお気に入りに入ります。お気に入りの種類を選ぶと「ずっと見る」になります。'; m.appendChild(tip);
 }
 function openMenu(){ buildMenu(); menuOpen=true; $('menu').classList.add('open'); }
 function closeMenu(){ menuOpen=false; $('menu').classList.remove('open'); }
@@ -4125,6 +4167,7 @@ function recCapture(){
   const c=REC.canvas, r=REC.rctx, src = cv.style.display==='none' ? glc : cv;
   r.globalAlpha=1; r.drawImage(src,0,0,c.width,c.height);
   if(S.fade>0){ r.fillStyle=`rgba(0,0,0,${S.fade})`; r.fillRect(0,0,c.width,c.height); }
+  drawMark(r,c.width,c.height,REC.shorts);
   const t=(performance.now()-REC.t0)/1000;
   $('recTime').textContent=`録画中 ${mmss(Math.min(RECOPT.sec,Math.floor(t)))} / ${mmss(RECOPT.sec)}`;
 }
@@ -4224,6 +4267,66 @@ on($('bFull'), ()=>{ const d=document, el=d.documentElement;
       ? (el.requestFullscreen||el.webkitRequestFullscreen||(()=>{})).call(el)
       : (d.exitFullscreen||d.webkitExitFullscreen||(()=>{})).call(d);
     if(r&&r.catch) r.catch(()=>{}); } catch(e){} });
+
+// ───────── 動画の隅の文字（チャンネル名など） ─────────
+function drawMark(r,w,h,shorts){
+  const t=(RECOPT.mark||'').trim(); if(!t) return;
+  const fs=Math.round(h*0.024), pad=Math.round(fs*0.9);
+  r.save(); r.font=`600 ${fs}px sans-serif`; r.textAlign='right'; r.textBaseline=shorts?'top':'bottom';
+  r.shadowColor='rgba(0,0,0,.6)'; r.shadowBlur=fs*0.3; r.fillStyle='rgba(255,255,255,.78)';
+  // ショートは下にボタンが重なるので右上、ふつうの動画は右下
+  r.fillText(t, w-pad, shorts ? pad*1.4 : h-pad); r.restore(); }
+RECOPT.mark=restore('md_mark','');
+$('recMark').value=RECOPT.mark;
+$('recMark').addEventListener('input',()=>{ RECOPT.mark=$('recMark').value; store('md_mark',RECOPT.mark); });
+$('recMark').addEventListener('pointerdown',e=>e.stopPropagation());
+$('recMark').addEventListener('keydown',e=>e.stopPropagation());
+on($('recShort'), ()=>{ RECOPT.shorts=1; RECOPT.sec=30; RECOPT.audio=1; if(hasVariants()) S.kHold=true; syncChips(); recStart(); });
+
+// ───────── 静止画の保存（いちばん高い画質で1枚描いてから保存） ─────────
+function snapshot(){ closeRec(); rScale=maxScale; aa=Math.max(aa,3); resize(); S.snap=3; }
+function snapSave(){
+  const src = cv.style.display==='none' ? glc : cv, c=document.createElement('canvas');
+  c.width=src.width; c.height=src.height; const r=c.getContext('2d'); r.drawImage(src,0,0);
+  if(S.fade>0){ r.fillStyle=`rgba(0,0,0,${S.fade})`; r.fillRect(0,0,c.width,c.height); }
+  const t=new Date();
+  const name=`mandelbrot_drift_${t.getFullYear()}${two(t.getMonth()+1)}${two(t.getDate())}_${two(t.getHours())}${two(t.getMinutes())}${two(t.getSeconds())}.png`;
+  c.toBlob(b=>{ if(!b) return; const url=URL.createObjectURL(b), a=document.createElement('a');
+    a.href=url; a.download=name; document.body.appendChild(a); a.click(); a.remove(); setTimeout(()=>URL.revokeObjectURL(url),60000);
+    toast(`静止画を保存しました<br><b>${name}</b><br>（ダウンロード フォルダ・${c.width}×${c.height}）`,6000); },'image/png'); }
+on($('snapGo'), snapshot);
+
+// ───────── おやすみタイマー ─────────
+const TIMERS=[0,15,30,60]; let tmIdx=0;
+S.sleepAt=0; S.sleeping=false; S.snap=0;
+function timerLabel(){ if(!S.sleepAt) return S.sleeping?'おやすみ中':'タイマー';
+  return `タイマー 残り${Math.max(1,Math.ceil((S.sleepAt-performance.now())/60000))}分`; }
+function sleepTick(now){
+  if(S.sleepAt && now>=S.sleepAt){ S.sleepAt=0; tmIdx=0; S.sleeping=true; S.playing=false;
+    if(Sound.on){ Sound.toggle(0); $('bSound').textContent='音：オフ'; } }
+  const l=timerLabel(); if($('bTimer').textContent!==l) $('bTimer').textContent=l; }
+on($('bTimer'), ()=>{ tmIdx=(tmIdx+1)%TIMERS.length; S.sleepAt = TIMERS[tmIdx] ? performance.now()+TIMERS[tmIdx]*60000 : 0;
+  if(TIMERS[tmIdx]) toast(`${TIMERS[tmIdx]}分後に、ゆっくり暗くなって止まります`,2500); });
+addEventListener('pointerdown',()=>{ if(S.sleeping){ S.sleeping=false; S.playing=true; } },true);
+
+// ───────── 前回の続きから（ブラウザに覚えておく）・リンクで模様を指定 ─────────
+let lastSaved='', rememberT=0;
+function rememberTick(now){ if(now-rememberT<1500) return; rememberT=now;   // 1.5秒ごとに覚え直す
+  const st={p:S.pending>=0?S.pending:S.pattern, v:S.pending>=0?S.kNext:(hasVariants()?kVar():-1), hold:S.kHold, pal:S.palIdx, sp:sIdx, ac:S.autoCycle};
+  const j=JSON.stringify(st); if(j!==lastSaved){ lastSaved=j; store('md_last',st); } }
+(function startFrom(){
+  const q=new URLSearchParams(location.search), last=restore('md_last',null);
+  let p=-1, v=-1, hold=false;
+  if(q.has('p')){ p=+q.get('p'); v=q.has('v')?+q.get('v'):-1; hold=q.get('hold')==='1'; }
+  else if(last){ p=last.p; v=last.v; hold=!!last.hold;
+    if(last.pal>=0 && last.pal<PALETTES.length){ S.palIdx=last.pal; S.palFrom=PALETTES[last.pal]; }
+    if(last.sp>=0 && last.sp<SPEEDS.length){ sIdx=last.sp; S.speed=SPEEDS[sIdx]; $('bSpeed').textContent=`速さ ${S.speed}×`; }
+    if(typeof last.ac==='boolean') S.autoCycle=last.ac; }
+  if(!(p>=0 && p<PATTERNS.length) || p===0 && v<0 && !hold) return;
+  if(VARP.includes(p) && v>=0 && v<namesFor(p).length) requestVariant(p,v); else requestPattern(p);
+  if(hold && VARP.includes(p)) S.kHold=true;
+  if(q.has('p') && q.get('auto')!=='1') S.autoCycle=false;   // リンクで開いたときは、その模様のまま
+})();
 
 // ───────── 指・マウスで動かす（フラクタル3種類のみ） ─────────
 const ptrs=new Map(); let moved=0, pinch0=null;

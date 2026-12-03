@@ -36,6 +36,9 @@ mv "dist/mandelbrot-drift_${VER}_all.deb" "$DEB"
 rmdir dist 2>/dev/null || true
 
 echo "== 4/6 変更を記録しています"
+# ブラウザ版をネットで見られるように、docs フォルダにも置く（GitHub Pages がここを公開する）
+cp web/index.html docs/index.html
+touch docs/.nojekyll
 git add .
 git commit -m "$NOTE（$VER）" || echo "（記録する変更はありませんでした）"
 
@@ -45,8 +48,19 @@ git push
 echo "== 6/6 配布ファイルを載せています"
 gh release create "v$VER" "$APK" "$DEB" --title "マンデルブロ・ドリフト $VER" --notes "$NOTE"
 
+# ブラウザ版の公開（GitHub Pages）を、まだなら1回だけ有効にする
+REPO=$(gh repo view --json nameWithOwner -q .nameWithOwner)
+if ! gh api "repos/$REPO/pages" >/dev/null 2>&1; then
+  gh api -X POST "repos/$REPO/pages" -f "source[branch]=main" -f "source[path]=/docs" >/dev/null 2>&1 \
+    && echo "（ブラウザ版の公開を始めました。見られるようになるまで数分かかります）" \
+    || echo "（ブラウザ版の公開を有効にできませんでした。GitHubの Settings → Pages で main と /docs を選んでください）"
+fi
+OWNER=${REPO%%/*}
+NAME=${REPO##*/}
+
 echo ""
 echo "完了しました。"
 echo "  APK: $APK"
 echo "  DEB: $DEB"
-echo "  ページ: https://github.com/kenjiiida-commits/mandelbrot-drift/releases/tag/v$VER"
+echo "  ページ: https://github.com/$REPO/releases/tag/v$VER"
+echo "  ブラウザ版: https://$OWNER.github.io/$NAME/"
