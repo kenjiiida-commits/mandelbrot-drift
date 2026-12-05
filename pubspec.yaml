@@ -1,7 +1,7 @@
 name: mandelbrot_drift
 description: スマホのGPUでマンデルブロ集合を描き続けるアプリ
 publish_to: 'none'
-version: 2.12.1+2633922
+version: 2.12.2+2633923
 
 environment:
   sdk: ^3.4.0
@@ -20,6 +20,13 @@ dev_dependencies:
 flutter:
   uses-material-design: true
   shaders:
-    - shaders/mandelbrot.frag
+    - shaders/md_basic.frag
+    - shaders/md_kaleido.frag
+    - shaders/md_immersive.frag
+    - shaders/md_psy.frag
+    - shaders/md_calm.frag
+    - shaders/md_strange.frag
+    - shaders/md_satis.frag
+    - shaders/md_bubble.frag
   assets:
     - assets/thumbs.jpg   # 映像を選ぶ画面の見本の絵

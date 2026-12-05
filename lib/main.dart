@@ -14,6 +14,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'drift.dart';
 import 'picker.dart';
 import 'recorder.dart';
+import 'shaders.dart';
 import 'sound.dart';
 
 void main() {
@@ -61,7 +62,7 @@ class _DriftPageState extends State<DriftPage> with SingleTickerProviderStateMix
   int timerIdx = 0;
   DateTime? sleepAt;
   double _syncTimer = 0;
-  ui.FragmentShader? shader;
+  ShaderSet? shader;
   String? error;
   late final Ticker ticker;
   Duration last = Duration.zero;
@@ -131,9 +132,12 @@ class _DriftPageState extends State<DriftPage> with SingleTickerProviderStateMix
 
   Future<void> _load() async {
     try {
-      final program = await ui.FragmentProgram.fromAsset('shaders/mandelbrot.frag');
+      final set = ShaderSet(() {
+        if (mounted) setState(() {});
+      });
+      await set.ensure(drift.shaderMode < 0 ? 0 : drift.shaderMode);
       if (!mounted) return;
-      setState(() => shader = program.fragmentShader());
+      setState(() => shader = set);
       ticker.start();
     } catch (e) {
       if (mounted) setState(() => error = '$e');
@@ -418,6 +422,19 @@ class _DriftPageState extends State<DriftPage> with SingleTickerProviderStateMix
                 ),
               ),
             ),
+          if (sh?.lastError != null)
+            IgnorePointer(
+              child: SafeArea(
+                child: Align(
+                  alignment: Alignment.bottomCenter,
+                  child: Padding(
+                    padding: const EdgeInsets.all(12),
+                    child: Text('この模様の準備に失敗しました: ${sh!.lastError}',
+                        style: const TextStyle(color: Colors.white70, fontSize: 12)),
+                  ),
+                ),
+              ),
+            ),
           IgnorePointer(
             ignoring: !uiVisible,
             child: AnimatedOpacity(
@@ -568,6 +585,7 @@ class _DriftPageState extends State<DriftPage> with SingleTickerProviderStateMix
   Future<void> _snapshot() async {
     final sh = shader;
     if (sh == null) return;
+    if (drift.shaderMode >= 0) await sh.ensure(drift.shaderMode);
     final mq = MediaQuery.of(context);
     final screen = mq.size;
     final dpr = mq.devicePixelRatio;
@@ -689,6 +707,7 @@ class _DriftPageState extends State<DriftPage> with SingleTickerProviderStateMix
       for (var i = 0; i < total && !recCancel; i++) {
         drift.tick(1 / s.fps);
         await drift.cpu[drift.pattern]?.settle();
+        if (drift.shaderMode >= 0) await sh.ensure(drift.shaderMode);
         final pr = ui.PictureRecorder();
         final canvas = Canvas(pr);
         canvas.scale(kx, ky);
@@ -787,7 +806,7 @@ class FractalPainter extends CustomPainter {
   FractalPainter({required this.shader, required this.drift, required this.dpr})
       : super(repaint: drift);
 
-  final ui.FragmentShader shader;
+  final ShaderSet shader;
   final Drift drift;
   final double dpr;
 
@@ -812,6 +831,11 @@ class FractalPainter extends CustomPainter {
 
   /// GPUで描く（画面より小さい画像に描いてから引き伸ばし、重い端末でも滑らかにする）
   void _paintShader(Canvas canvas, Size size, Palette pal) {
+    final shader = this.shader.get(drift.shaderMode);
+    if (shader == null) {
+      canvas.drawRect(Offset.zero & size, Paint()..color = Colors.black); // 読み込み中
+      return;
+    }
     final px = dpr * drift.renderScale;
     final w = math.max(1, (size.width * px).round());
     final h = math.max(1, (size.height * px).round());

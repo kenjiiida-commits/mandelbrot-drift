@@ -123,7 +123,7 @@ Ubuntu用のDEBは `bash tools/build_deb.sh` で `dist/` に作られます。
 ## ファイルの場所
 
 - `lib/` … Android版のプログラム（Dart）
-- `shaders/mandelbrot.frag` … Android版のGPUで描く部分
+- `shaders/mandelbrot.frag` … Android版のGPUで描く部分の元（`python3 tools/split_shaders.py` で模様のグループごとの `shaders/md_*.frag` に分けて使う）
 - `web/index.html` … ブラウザ版・Ubuntu版（1ファイル）
 - `packaging/deb/` … Ubuntu用パッケージの材料
 - `tools/` … 補助スクリプト
