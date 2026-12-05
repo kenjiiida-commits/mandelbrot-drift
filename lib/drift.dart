@@ -45,6 +45,7 @@ const List<PatternInfo> patternList = [
   PatternInfo('気持ちいい世界', 19),
   PatternInfo('引き込まれる世界', 20),
   PatternInfo('引き込まれて気持ちいい', 21),
+  PatternInfo('無限のシャボン膜', 22),
 ];
 
 // ───────────── マンデルブロ集合の行き先（名所）と配色 ─────────────
@@ -345,6 +346,14 @@ class Drift extends ChangeNotifier {
     '銀河へのズームの先で、振り子が波を描いている',
   ];
 
+  static const List<String> bubbleNames = ['虹色の膜のトンネル', '光の中の膜', 'ねじれる膜', '大きな穴の膜'];
+  static const List<String> _bubbleDescs = [
+    'シャボンの膜の穴を抜けると、また次の膜。どこまでも続く',
+    '明るい光の中で、虹色の膜の穴を抜けていく',
+    '膜が少しずつねじれながら、奥へ奥へと続く',
+    '大きく破れた膜を、すいすい抜けていく',
+  ];
+
   static const List<String> _satisDescs = [
     'ずれていた振り子が、60秒ごとに一列にそろう',
     'ばらばらの色の棒が、小さい順に1本ずつ並ぶ',
@@ -406,13 +415,13 @@ class Drift extends ChangeNotifier {
 
   /// 種類を持つ模様（万華鏡・宝石の城・没入の旅・極彩色の渦）の、種類の名前の一覧
   static List<String> namesFor(int pat) =>
-      pat == 16 ? castleNames : (pat == 22 ? journeyNames : (pat == 23 ? psyNames : (pat == 24 ? calmNames : (pat == 25 ? dizzyNames : (pat == 26 ? grossNames : (pat == 27 ? satisNames : (pat == 28 ? lureNames : (pat == 29 ? comboNames : kNames))))))));
-  bool get hasVariants => pattern == 11 || pattern == 16 || pattern == 22 || pattern == 23 || pattern == 24 || pattern == 25 || pattern == 26 || pattern == 27 || pattern == 28 || pattern == 29;
+      pat == 16 ? castleNames : (pat == 22 ? journeyNames : (pat == 23 ? psyNames : (pat == 24 ? calmNames : (pat == 25 ? dizzyNames : (pat == 26 ? grossNames : (pat == 27 ? satisNames : (pat == 28 ? lureNames : (pat == 29 ? comboNames : (pat == 30 ? bubbleNames : kNames)))))))));
+  bool get hasVariants => pattern == 11 || pattern == 16 || pattern == 22 || pattern == 23 || pattern == 24 || pattern == 25 || pattern == 26 || pattern == 27 || pattern == 28 || pattern == 29 || pattern == 30;
 
   /// 種類が切り替わるまでの秒数（やすらぎの景色はゆっくり）
-  double get _vPeriod => pattern == 24 ? 90.0 : (pattern == 29 ? 42.0 : (pattern >= 25 ? 45.0 : 30.0));
+  double get _vPeriod => pattern == 24 ? 90.0 : (pattern == 30 ? 90.0 : pattern == 29 ? 42.0 : (pattern >= 25 ? 45.0 : 30.0));
 
-  final Map<int, int> _vStart = {11: 0, 16: 0, 22: 0, 23: 0, 24: 0, 25: 0, 26: 0, 27: 0, 28: 0, 29: 0};
+  final Map<int, int> _vStart = {11: 0, 16: 0, 22: 0, 23: 0, 24: 0, 25: 0, 26: 0, 27: 0, 28: 0, 29: 0, 30: 0};
   int _vNext = -1;
   double _kTime = 0; // 種類を切り替えるための時計（「ずっと見る」の間は止まる）
   bool kHold = false; // 同じ種類をずっと見る
@@ -532,7 +541,7 @@ class Drift extends ChangeNotifier {
       logS = math.log(kWide);
       _newSeg(true);
     }
-    if (i == 11 || i == 16 || i == 22 || i == 23 || i == 24 || i == 25 || i == 26 || i == 27 || i == 28 || i == 29) {
+    if (i == 11 || i == 16 || i == 22 || i == 23 || i == 24 || i == 25 || i == 26 || i == 27 || i == 28 || i == 29 || i == 30) {
       _kTime = 0;
       _lastVar = -1;
       if (_vNext >= 0) {
@@ -610,7 +619,7 @@ class Drift extends ChangeNotifier {
     lookY += (ty - lookY) * f;
     if (autoCycle && _pending < 0 && !(hasVariants && kHold)) {
       _cycleTime += dt;
-      if (_cycleTime > (pattern == 0 ? 56 : (pattern == 11 ? 150 : (pattern == 16 ? 120 : (pattern == 22 || pattern == 23 ? 150 : (pattern == 24 ? 540 : (pattern >= 25 ? 360 : 45))))))) {
+      if (_cycleTime > (pattern == 0 ? 56 : (pattern == 11 ? 150 : (pattern == 16 ? 120 : (pattern == 22 || pattern == 23 ? 150 : (pattern == 24 ? 540 : (pattern == 30 ? 360 : (pattern >= 25 ? 360 : 45)))))))) {
         requestPattern((pattern + 1) % patternList.length);
       }
     }
@@ -711,6 +720,7 @@ class Drift extends ChangeNotifier {
     if (pattern == 27) return '気持ちいい世界：${satisNames[variant]}';
     if (pattern == 28) return '引き込まれる世界：${lureNames[variant]}';
     if (pattern == 29) return '引き込まれて気持ちいい：${comboNames[variant]}';
+    if (pattern == 30) return '無限のシャボン膜：${bubbleNames[variant]}';
     return info.name;
   }
 
@@ -738,6 +748,8 @@ class Drift extends ChangeNotifier {
         return '薄い膜に光が干渉して、虹色が流れる';
       case 23:
         return '${_psyDescs[variant]}（${variant + 1}/${psyNames.length}）${kHold ? '・ずっと表示中' : ''}';
+      case 30:
+        return '${_bubbleDescs[variant]}（${variant + 1}/${bubbleNames.length}）${kHold ? '・ずっと表示中' : ''}';
       case 29:
         return '${_comboDescs[variant]}（${variant + 1}/${comboNames.length}）${kHold ? '・ずっと表示中' : ''}';
       case 28:

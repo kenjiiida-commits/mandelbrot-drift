@@ -3027,6 +3027,76 @@ vec3 combo(vec2 p) {
   return col;
 }
 
+// ═══════ 無限のシャボン膜 4種類（uVar：0=虹色の膜のトンネル 1=光の中の膜 2=ねじれる膜 3=大きな穴の膜） ═══════
+// 奥へ奥へと並んだシャボンの膜。膜には不規則な穴があき、近づくほど広がる。穴を抜けると、また次の膜がある。
+
+// 薄膜干渉：膜の厚さ（ナノメートル）から、本物のシャボン玉と同じ虹色を出す
+vec3 bbFilm(float d) {
+  vec3 lam = vec3(650.0, 532.0, 450.0);          // 赤・緑・青の光の波長
+  vec3 ph = 6.2831853 * 2.0 * 1.33 * d / lam;     // 膜の中を往復するあいだの位相のずれ
+  vec3 c = 0.5 - 0.5 * cos(ph);
+  c = pow(c, vec3(0.7));
+  return mix(vec3(dot(c, vec3(0.333))), c, 1.35);   // 色を少し濃くする
+}
+
+// 膜が通る「道」：奥に行くほど、ゆっくり左右上下にうねる
+vec2 bbPath(float z) {
+  return vec2(0.35 * sin(z * 0.31) + 0.15 * sin(z * 0.73 + 1.0), 0.3 * cos(z * 0.27) + 0.12 * sin(z * 0.61 + 2.0));
+}
+
+vec3 bubbleTunnel(vec2 p) {
+  float t = uTime;
+  float v = uVar;
+  float speed = v < 2.5 ? 0.55 : 0.8;
+  float twist = v > 1.5 && v < 2.5 ? 0.25 : 0.0;
+  float holeBias = v > 2.5 ? 0.12 : 0.0;
+  bool bright = v > 0.5 && v < 1.5;
+  float camZ = t * speed;
+  vec2 cam = bbPath(camZ);
+  vec3 bg = bright ? mix(vec3(0.75, 0.82, 0.92), vec3(0.95, 0.96, 1.0), sat01(p.y * 0.5 + 0.5)) : vec3(0.01, 0.012, 0.03);
+  vec3 acc = vec3(0.0);
+  float trans = 1.0;                               // まだ光が通り抜けられる割合
+  float first = floor(camZ) + 1.0;
+  for (int k = 0; k < 8; k++) {
+    float zi = first + float(k);                   // 膜の番号（奥ほど大きい）
+    float dz = zi - camZ;                          // カメラから膜までの距離
+    if (trans < 0.02) break;
+    // 画面の点 p が、その膜のどこに当たるか（遠いほど広い範囲が見える）
+    vec2 q = p * dz * 0.9 + cam;
+    q = rot2(q - bbPath(zi), twist * zi + 0.08 * sin(zi * 1.7)) ;   // 膜の座標（道の中心からの位置）
+    float seed = zi * 7.31;
+    // 不規則な穴：大きくゆらぐ雑音で縁を決める。道の近くほど穴になりやすく、近づくほど穴が広がる
+    float open = 0.10 + 0.30 * sat01(1.0 - dz / 5.0) + holeBias;
+    vec2 wob = 0.12 * vec2(sin(t * 0.3 + seed), cos(t * 0.25 + seed));
+    float n = fbm(q * 0.75 + vec2(seed, seed * 0.7) + wob);
+    n += 0.25 * smoothstep(1.3, 0.0, length(q)) + 0.45 * smoothstep(0.7, 0.0, length(q));   // 道の上には必ず穴（縁はでこぼこ）
+    float edge = 0.78 - open * 0.5;
+    float hole = smoothstep(edge - 0.015, edge + 0.015, n);
+    float film = 1.0 - hole;
+    float rim = smoothstep(edge - 0.07, edge, n) * film;           // 穴の縁（膜が厚くなる）
+    if (film > 0.001) {
+      // 膜の厚さ：大きな渦を巻いてゆっくり流れ、下ほど厚い（重力で垂れる）
+      vec2 w = q * 0.6 + 0.8 * vec2(fbm(q * 0.5 + t * 0.03 + seed), fbm(q * 0.5 - t * 0.025 + seed + 3.0));
+      float d = 170.0 + 880.0 * fbm(w * 1.4 + vec2(0.0, t * 0.04)) - 110.0 * q.y;
+      d += rim * 350.0;
+      vec3 c = bbFilm(d);
+      c = mix(c, vec3(1.0), rim * 0.45);
+      float fog = exp(-dz * 0.42);                    // 遠い膜はかすむ
+      // 正面は透けて、縁や斜めは色が濃く見える（フレネル）
+      float alpha = (bright ? 0.36 : 0.38) + 0.2 * sat01(length(p) * 0.8) + rim * 0.5;
+      vec3 lit = c * fog * (bright ? 1.05 : 1.55);
+      lit += vec3(1.0) * pow(sat01(1.0 - length(q - vec2(0.5, 0.6)) * 0.8), 8.0) * 0.35 * fog;   // 窓のような映りこみ
+      float a = sat01(alpha * film) * (0.2 + 0.8 * fog) * smoothstep(0.12, 0.7, dz);   // 目の前を通り過ぎる膜は、すっと消える
+      acc += trans * a * lit;
+      trans *= 1.0 - a;
+    }
+  }
+  vec3 col = acc + trans * bg;
+  // いちばん奥の穴の向こうに、かすかな光
+  col += trans * (bright ? vec3(0.0) : vec3(0.25, 0.3, 0.45) * exp(-length(p) * 2.5) * 0.4);
+  return col;
+}
+
 vec3 shade(vec2 p) {
   if (uMode < 0.5) return mandel(p * uScale);
   vec2 pos = uCenter + p * uScale;
@@ -3050,7 +3120,8 @@ vec3 shade(vec2 p) {
   if (uMode < 18.5) return gross(pos) * uJ.y;
   if (uMode < 19.5) return satis(pos) * uJ.y;
   if (uMode < 20.5) return lure(pos) * uJ.y;
-  return combo(pos) * uJ.y;
+  if (uMode < 21.5) return combo(pos) * uJ.y;
+  return bubbleTunnel(pos) * uJ.y;
 }
 
 void main() {
@@ -3134,6 +3205,7 @@ const PATTERNS = [
   {name:'気持ちいい世界', sm:19},
   {name:'引き込まれる世界', sm:20},
   {name:'引き込まれて気持ちいい', sm:21},
+  {name:'無限のシャボン膜', sm:22},
 ];
 // [名前, 実部, 虚部, 潜る深さ]：どれも奥に小さなマンデルブロ集合がある点
 const TARGETS = [
@@ -3900,7 +3972,7 @@ const useRdGPU = () => rdGPU && rdGPU.ok;
 // ───────── 状態 ─────────
 const S = { pattern:0, pending:-1, fade:0, autoCycle:false, cycle:0, ptime:0,
   speed:1, playing:true, auto:true, cx:TARGETS[0][1], cy:TARGETS[0][2], logS:Math.log(WIDE),
-  rot:0, shift:0, jAngle:0, tIdx:0, seg:null, palIdx:0, palFrom:PALETTES[0], palT:1, vStart:{11:0,16:0,22:0,23:0,24:0,25:0,26:0,27:0,28:0,29:0}, kNext:-1, kTime:0, kHold:false };
+  rot:0, shift:0, jAngle:0, tIdx:0, seg:null, palIdx:0, palFrom:PALETTES[0], palT:1, vStart:{11:0,16:0,22:0,23:0,24:0,25:0,26:0,27:0,28:0,29:0,30:0}, kNext:-1, kTime:0, kHold:false };
 function newSeg(zoomIn){ const T=TARGETS[S.tIdx];
   const deep = Math.log(T[3]);
   S.seg={zoomIn, t:0, dur: zoomIn ? 6 + 4.5*Math.log10(WIDE/T[3]) : 14,
@@ -3943,10 +4015,12 @@ const R_DESCS=['宇宙の奥から光の玉が迫り、その中へ吸い込ま�
 const R_SCAPES=[3,3,2,2,0,0,1];
 const X_NAMES=['光の玉→点の波', '見つめる目→歯車', 'ガラス玉→色の棒', 'こぼれる一滴→転がる玉', '風船→ぷるぷるの玉', '無限ズーム→振り子の波'];
 const X_DESCS=['迫ってきた光の玉の中へ入ると、点の波の世界','見つめる目の瞳の奥で、歯車がかみ合って回っている','ひびの入ったガラス玉の中で、色の棒が並び替わっている','コップからこぼれた一滴の中を、玉が転がっている','ふくらんだ風船の中で、ぷるぷるの玉がつぶれては戻る','銀河へのズームの先で、振り子が波を描いている'];
+const B_NAMES=['虹色の膜のトンネル', '光の中の膜', 'ねじれる膜', '大きな穴の膜'];
+const B_DESCS=['シャボンの膜の穴を抜けると、また次の膜。どこまでも続く','明るい光の中で、虹色の膜の穴を抜けていく','膜が少しずつねじれながら、奥へ奥へと続く','大きく破れた膜を、すいすい抜けていく'];
 const S_DESCS=['ずれていた振り子が、60秒ごとに一列にそろう','ばらばらの色の棒が、小さい順に1本ずつ並ぶ','大きさの違う歯車が、ぴったりかみ合って回る','色の層の砂のかたまりを、ナイフがさくっと切る','ぷるぷるの玉を板でむにゅっとつぶすと、ぷるんと戻る','玉がレールを転がり、次のレールへコトンと落ちる','3列のドミノが折り返しながら倒れ、すっと起き上がる','点がくるくる回って、つなぎ目のない波になる'];
-const namesFor = i => i===16 ? C_NAMES : (i===22 ? J_NAMES : (i===23 ? P_NAMES : (i===24 ? L_NAMES : (i===25 ? D_NAMES : (i===26 ? G_NAMES : (i===27 ? S_NAMES : (i===28 ? R_NAMES : (i===29 ? X_NAMES : K_NAMES))))))));
-const hasVariants = () => S.pattern===11 || S.pattern===16 || S.pattern===22 || S.pattern===23 || S.pattern===24 || S.pattern===25 || S.pattern===26 || S.pattern===27 || S.pattern===28 || S.pattern===29;
-const vPeriod = () => S.pattern===24 ? 90 : (S.pattern===29 ? 42 : (S.pattern>=25 ? 45 : 30));   // 種類が切り替わるまでの秒数
+const namesFor = i => i===16 ? C_NAMES : (i===22 ? J_NAMES : (i===23 ? P_NAMES : (i===24 ? L_NAMES : (i===25 ? D_NAMES : (i===26 ? G_NAMES : (i===27 ? S_NAMES : (i===28 ? R_NAMES : (i===29 ? X_NAMES : (i===30 ? B_NAMES : K_NAMES)))))))));
+const hasVariants = () => S.pattern===11 || S.pattern===16 || S.pattern===22 || S.pattern===23 || S.pattern===24 || S.pattern===25 || S.pattern===26 || S.pattern===27 || S.pattern===28 || S.pattern===29 || S.pattern===30;
+const vPeriod = () => S.pattern===24 ? 90 : (S.pattern===30 ? 90 : S.pattern===29 ? 42 : (S.pattern>=25 ? 45 : 30));   // 種類が切り替わるまでの秒数
 const kVar = () => hasVariants() ? ((S.vStart[S.pattern]||0) + Math.floor(S.kTime/vPeriod())) % namesFor(S.pattern).length : 0;
 const kSegs = () => S.pattern===11 ? K_SEGS[kVar()] : 6;
 const kDim = () => { const fadeIn=Math.min(1,S.ptime/5); if(S.kHold) return fadeIn;
@@ -3956,7 +4030,7 @@ const usesGL = i => PATTERNS[i].sm >= 0 || (i === 4 && useRdGPU());
 function requestPattern(i){ if(i===S.pattern && S.pending<0) return; S.pending=i; }
 function apply(i){ S.pattern=i; S.ptime=0; S.cycle=0; S.auto=true; S.cx=0; S.cy=0; S.logS=0;
   if(i===0){ S.cx=TARGETS[S.tIdx][1]; S.cy=TARGETS[S.tIdx][2]; S.logS=Math.log(WIDE); newSeg(true); }
-  if(i===11 || i===16 || i===22 || i===23 || i===24 || i===25 || i===26 || i===27 || i===28 || i===29){ S.kTime=0; S.lastVar=-1; if(S.kNext>=0){ S.vStart[i]=S.kNext; S.kNext=-1; } }
+  if(i===11 || i===16 || i===22 || i===23 || i===24 || i===25 || i===26 || i===27 || i===28 || i===29 || i===30){ S.kTime=0; S.lastVar=-1; if(S.kNext>=0){ S.vStart[i]=S.kNext; S.kNext=-1; } }
   if(CPU[i]) CPU[i].reset();
   if(i===4 && rdGPU) rdGPU.reset();
   glc.style.display = usesGL(i) ? 'block' : 'none';
@@ -4080,6 +4154,7 @@ function updateInfo(){
   else if(S.pattern===11){ place='万華鏡：'+K_NAMES[kVar()]; det=`${K_DESCS[kVar()]}（${kVar()+1}/${K_NAMES.length}）${S.kHold?'・ずっと表示中':''}`; }
   else if(S.pattern===4 && useRdGPU()) det='2つの物質が広がりながら反応する';
   else if(S.pattern===16){ place = kVar()===0 ? '宝石の城' : '宝石の城：'+C_NAMES[kVar()]; det=`${C_DESCS[kVar()]}（${kVar()+1}/${C_NAMES.length}）${S.kHold?'・ずっと表示中':''}`; }
+  else if(S.pattern===30){ place='無限のシャボン膜：'+B_NAMES[kVar()]; det=`${B_DESCS[kVar()]}（${kVar()+1}/${B_NAMES.length}）${S.kHold?'・ずっと表示中':''}`; }
   else if(S.pattern===29){ place='引き込まれて気持ちいい：'+X_NAMES[kVar()]; det=`${X_DESCS[kVar()]}（${kVar()+1}/${X_NAMES.length}）${S.kHold?'・ずっと表示中':''}`; }
   else if(S.pattern===28){ place='引き込まれる世界：'+R_NAMES[kVar()]; det=`${R_DESCS[kVar()]}（${kVar()+1}/${R_NAMES.length}）${S.kHold?'・ずっと表示中':''}`; }
   else if(S.pattern===27){ place='気持ちいい世界：'+S_NAMES[kVar()]; det=`${S_DESCS[kVar()]}（${kVar()+1}/${S_NAMES.length}）${S.kHold?'・ずっと表示中':''}`; }
@@ -4112,14 +4187,14 @@ function on(el,fn){ el.addEventListener('pointerdown',e=>e.stopPropagation()); e
 // ───────── メニュー：分類・お気に入り ─────────
 function store(k,v){ try{ localStorage.setItem(k,JSON.stringify(v)); }catch(e){} }
 function restore(k,d){ try{ const v=localStorage.getItem(k); return v==null?d:JSON.parse(v); }catch(e){ return d; } }
-const CATS=[['数学の模様',[0,1,2,3,4,5,6,7,8,9,10,17,18]],['万華鏡と極彩色',[11,16,23]],['自然とやすらぎ',[12,13,14,15,24]],
+const CATS=[['数学の模様',[0,1,2,3,4,5,6,7,8,9,10,17,18]],['万華鏡と極彩色',[11,16,23]],['自然とやすらぎ',[12,13,14,15,24,30]],
   ['没入の旅',[19,20,21,22]],['不思議な世界',[25,26]],['気持ちいい・引き込まれる',[27,28,29]]];
-const VARP=[11,16,22,23,24,25,26,27,28,29];
+const VARP=[11,16,22,23,24,25,26,27,28,29,30];
 let FAVS=restore('md_favs',[]);
 const openCats=new Set();
 function patLabel(i){
   const L={11:['万華鏡',K_NAMES],16:['宝石の城',C_NAMES],22:['没入の旅',J_NAMES],23:['極彩色の渦',P_NAMES],24:['やすらぎの景色',L_NAMES],
-    25:['目が回る世界',D_NAMES],26:['気持ち悪い世界',G_NAMES],27:['気持ちいい世界',S_NAMES],28:['引き込まれる世界',R_NAMES],29:['引き込まれて気持ちいい',X_NAMES]}[i];
+    25:['目が回る世界',D_NAMES],26:['気持ち悪い世界',G_NAMES],27:['気持ちいい世界',S_NAMES],28:['引き込まれる世界',R_NAMES],29:['引き込まれて気持ちいい',X_NAMES],30:['無限のシャボン膜',B_NAMES]}[i];
   return L ? `${L[0]}（${L[1].length}種類を順番に）` : PATTERNS[i].name; }
 function toggleFav(k){ FAVS = FAVS.includes(k) ? FAVS.filter(x=>x!==k) : FAVS.concat([k]); store('md_favs',FAVS); }
 function menuRow(label, check, favK, indent, action){

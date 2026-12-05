@@ -261,13 +261,13 @@ class _DriftPageState extends State<DriftPage> with SingleTickerProviderStateMix
   static const cats = <(String, List<int>)>[
     ('数学の模様', [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 17, 18]),
     ('万華鏡と極彩色', [11, 16, 23]),
-    ('自然とやすらぎ', [12, 13, 14, 15, 24]),
+    ('自然とやすらぎ', [12, 13, 14, 15, 24, 30]),
     ('没入の旅', [19, 20, 21, 22]),
     ('不思議な世界', [25, 26]),
     ('気持ちいい・引き込まれる', [27, 28, 29]),
   ];
 
-  static bool _hasVar(int i) => const [11, 16, 22, 23, 24, 25, 26, 27, 28, 29].contains(i);
+  static bool _hasVar(int i) => const [11, 16, 22, 23, 24, 25, 26, 27, 28, 29, 30].contains(i);
 
   String _patLabel(int i) {
     if (!_hasVar(i)) return patternList[i].name;
@@ -283,6 +283,7 @@ class _DriftPageState extends State<DriftPage> with SingleTickerProviderStateMix
       27: '気持ちいい世界',
       28: '引き込まれる世界',
       29: '引き込まれて気持ちいい',
+      30: '無限のシャボン膜',
     }[i];
     return '$base（$n種類を順番に）';
   }

@@ -2914,6 +2914,76 @@ vec3 combo(vec2 p) {
   return col;
 }
 
+// ═══════ 無限のシャボン膜 4種類（uVar：0=虹色の膜のトンネル 1=光の中の膜 2=ねじれる膜 3=大きな穴の膜） ═══════
+// 奥へ奥へと並んだシャボンの膜。膜には不規則な穴があき、近づくほど広がる。穴を抜けると、また次の膜がある。
+
+// 薄膜干渉：膜の厚さ（ナノメートル）から、本物のシャボン玉と同じ虹色を出す
+vec3 bbFilm(float d) {
+  vec3 lam = vec3(650.0, 532.0, 450.0);          // 赤・緑・青の光の波長
+  vec3 ph = 6.2831853 * 2.0 * 1.33 * d / lam;     // 膜の中を往復するあいだの位相のずれ
+  vec3 c = 0.5 - 0.5 * cos(ph);
+  c = pow(c, vec3(0.7));
+  return mix(vec3(dot(c, vec3(0.333))), c, 1.35);   // 色を少し濃くする
+}
+
+// 膜が通る「道」：奥に行くほど、ゆっくり左右上下にうねる
+vec2 bbPath(float z) {
+  return vec2(0.35 * sin(z * 0.31) + 0.15 * sin(z * 0.73 + 1.0), 0.3 * cos(z * 0.27) + 0.12 * sin(z * 0.61 + 2.0));
+}
+
+vec3 bubbleTunnel(vec2 p) {
+  float t = uTime;
+  float v = uVar;
+  float speed = v < 2.5 ? 0.55 : 0.8;
+  float twist = v > 1.5 && v < 2.5 ? 0.25 : 0.0;
+  float holeBias = v > 2.5 ? 0.12 : 0.0;
+  bool bright = v > 0.5 && v < 1.5;
+  float camZ = t * speed;
+  vec2 cam = bbPath(camZ);
+  vec3 bg = bright ? mix(vec3(0.75, 0.82, 0.92), vec3(0.95, 0.96, 1.0), sat01(p.y * 0.5 + 0.5)) : vec3(0.01, 0.012, 0.03);
+  vec3 acc = vec3(0.0);
+  float trans = 1.0;                               // まだ光が通り抜けられる割合
+  float first = floor(camZ) + 1.0;
+  for (int k = 0; k < 8; k++) {
+    float zi = first + float(k);                   // 膜の番号（奥ほど大きい）
+    float dz = zi - camZ;                          // カメラから膜までの距離
+    if (trans < 0.02) break;
+    // 画面の点 p が、その膜のどこに当たるか（遠いほど広い範囲が見える）
+    vec2 q = p * dz * 0.9 + cam;
+    q = rot2(q - bbPath(zi), twist * zi + 0.08 * sin(zi * 1.7)) ;   // 膜の座標（道の中心からの位置）
+    float seed = zi * 7.31;
+    // 不規則な穴：大きくゆらぐ雑音で縁を決める。道の近くほど穴になりやすく、近づくほど穴が広がる
+    float open = 0.10 + 0.30 * sat01(1.0 - dz / 5.0) + holeBias;
+    vec2 wob = 0.12 * vec2(sin(t * 0.3 + seed), cos(t * 0.25 + seed));
+    float n = fbm(q * 0.75 + vec2(seed, seed * 0.7) + wob);
+    n += 0.25 * smoothstep(1.3, 0.0, length(q)) + 0.45 * smoothstep(0.7, 0.0, length(q));   // 道の上には必ず穴（縁はでこぼこ）
+    float edge = 0.78 - open * 0.5;
+    float hole = smoothstep(edge - 0.015, edge + 0.015, n);
+    float film = 1.0 - hole;
+    float rim = smoothstep(edge - 0.07, edge, n) * film;           // 穴の縁（膜が厚くなる）
+    if (film > 0.001) {
+      // 膜の厚さ：大きな渦を巻いてゆっくり流れ、下ほど厚い（重力で垂れる）
+      vec2 w = q * 0.6 + 0.8 * vec2(fbm(q * 0.5 + t * 0.03 + seed), fbm(q * 0.5 - t * 0.025 + seed + 3.0));
+      float d = 170.0 + 880.0 * fbm(w * 1.4 + vec2(0.0, t * 0.04)) - 110.0 * q.y;
+      d += rim * 350.0;
+      vec3 c = bbFilm(d);
+      c = mix(c, vec3(1.0), rim * 0.45);
+      float fog = exp(-dz * 0.42);                    // 遠い膜はかすむ
+      // 正面は透けて、縁や斜めは色が濃く見える（フレネル）
+      float alpha = (bright ? 0.36 : 0.38) + 0.2 * sat01(length(p) * 0.8) + rim * 0.5;
+      vec3 lit = c * fog * (bright ? 1.05 : 1.55);
+      lit += vec3(1.0) * pow(sat01(1.0 - length(q - vec2(0.5, 0.6)) * 0.8), 8.0) * 0.35 * fog;   // 窓のような映りこみ
+      float a = sat01(alpha * film) * (0.2 + 0.8 * fog) * smoothstep(0.12, 0.7, dz);   // 目の前を通り過ぎる膜は、すっと消える
+      acc += trans * a * lit;
+      trans *= 1.0 - a;
+    }
+  }
+  vec3 col = acc + trans * bg;
+  // いちばん奥の穴の向こうに、かすかな光
+  col += trans * (bright ? vec3(0.0) : vec3(0.25, 0.3, 0.45) * exp(-length(p) * 2.5) * 0.4);
+  return col;
+}
+
 vec3 escapeTime(vec2 pos) {
   vec2 z;
   vec2 c;
@@ -2973,7 +3043,7 @@ void main() {
   vec2 pos = uCenter + p * uScale;
 
   // 0,1=マンデルブロ・ジュリア 2=ニュートン法 3=波の干渉 4=ボロノイ図 5=万華鏡
-  // 6=水の底の光 7=星雲 8=雪の結晶 9=シャボン玉 10=宝石の城 11=洞窟 12=大地 13=ワープ 14=没入の旅 15=極彩色の渦 16=やすらぎの景色 17=目が回る世界 18=気持ち悪い世界 19=気持ちいい世界 20=引き込まれる世界 21=引き込まれて気持ちいい
+  // 6=水の底の光 7=星雲 8=雪の結晶 9=シャボン玉 10=宝石の城 11=洞窟 12=大地 13=ワープ 14=没入の旅 15=極彩色の渦 16=やすらぎの景色 17=目が回る世界 18=気持ち悪い世界 19=気持ちいい世界 20=引き込まれる世界 21=引き込まれて気持ちいい 22=無限のシャボン膜
   vec3 col;
   if (uMode < 1.5) col = escapeTime(pos);
   else if (uMode < 2.5) col = newton(pos);
@@ -2995,6 +3065,7 @@ void main() {
   else if (uMode < 18.5) col = gross(pos) * uJ.y;
   else if (uMode < 19.5) col = satis(pos) * uJ.y;
   else if (uMode < 20.5) col = lure(pos) * uJ.y;
-  else col = combo(pos) * uJ.y;
+  else if (uMode < 21.5) col = combo(pos) * uJ.y;
+  else col = bubbleTunnel(pos) * uJ.y;
   fragColor = vec4(pow(clamp(col, 0.0, 1.0), vec3(0.95)), 1.0);
 }
