@@ -3121,28 +3121,30 @@ void main() {
 
   // 0,1=マンデルブロ・ジュリア 2=ニュートン法 3=波の干渉 4=ボロノイ図 5=万華鏡
   // 6=水の底の光 7=星雲 8=雪の結晶 9=シャボン玉 10=宝石の城 11=洞窟 12=大地 13=ワープ 14=没入の旅 15=極彩色の渦 16=やすらぎの景色 17=目が回る世界 18=気持ち悪い世界 19=気持ちいい世界 20=引き込まれる世界 21=引き込まれて気持ちいい 22=無限のシャボン膜
-  vec3 col;
-  if (uMode < 1.5) col = escapeTime(pos);
-  else if (uMode < 2.5) col = newton(pos);
-  else if (uMode < 3.5) col = waves(pos);
-  else if (uMode < 4.5) col = voronoi(pos);
-  else if (uMode < 5.5) col = kaleido(pos);
-  else if (uMode < 6.5) col = water(pos);
-  else if (uMode < 7.5) col = nebula(pos);
-  else if (uMode < 8.5) col = snowflake(pos);
-  else if (uMode < 9.5) col = soap(pos);
-  else if (uMode < 10.5) col = crystal(pos, uVar) * uJ.y;
-  else if (uMode < 11.5) col = imCave(pos);
-  else if (uMode < 12.5) col = imLand(pos);
-  else if (uMode < 13.5) col = imWarp(pos);
-  else if (uMode < 14.5) col = journey(pos);
-  else if (uMode < 15.5) col = psy(pos);
-  else if (uMode < 16.5) col = calm(pos) * uJ.y;
-  else if (uMode < 17.5) col = dizzy(pos) * uJ.y;
-  else if (uMode < 18.5) col = gross(pos) * uJ.y;
-  else if (uMode < 19.5) col = satis(pos) * uJ.y;
-  else if (uMode < 20.5) col = lure(pos) * uJ.y;
-  else if (uMode < 21.5) col = combo(pos) * uJ.y;
-  else col = bubbleTunnel(pos) * uJ.y;
+  // 古い描画方式（Skia）でも読めるように、「そうでなければ」をつなげず、1つずつ独立に選ぶ
+  int m = int(uMode + 0.5);
+  vec3 col = vec3(0.0);
+  if (m <= 1) col = escapeTime(pos);
+  if (m == 2) col = newton(pos);
+  if (m == 3) col = waves(pos);
+  if (m == 4) col = voronoi(pos);
+  if (m == 5) col = kaleido(pos);
+  if (m == 6) col = water(pos);
+  if (m == 7) col = nebula(pos);
+  if (m == 8) col = snowflake(pos);
+  if (m == 9) col = soap(pos);
+  if (m == 10) col = crystal(pos, uVar) * uJ.y;
+  if (m == 11) col = imCave(pos);
+  if (m == 12) col = imLand(pos);
+  if (m == 13) col = imWarp(pos);
+  if (m == 14) col = journey(pos);
+  if (m == 15) col = psy(pos);
+  if (m == 16) col = calm(pos) * uJ.y;
+  if (m == 17) col = dizzy(pos) * uJ.y;
+  if (m == 18) col = gross(pos) * uJ.y;
+  if (m == 19) col = satis(pos) * uJ.y;
+  if (m == 20) col = lure(pos) * uJ.y;
+  if (m == 21) col = combo(pos) * uJ.y;
+  if (m == 22) col = bubbleTunnel(pos) * uJ.y;
   fragColor = vec4(pow(clamp(col, 0.0, 1.0), vec3(0.95)), 1.0);
 }
