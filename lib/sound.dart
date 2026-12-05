@@ -6,8 +6,8 @@ import 'dart:typed_data';
 import 'package:audioplayers/audioplayers.dart';
 import 'package:flutter/foundation.dart';
 
-/// 音の種類：0=静かな和音 1=風 2=洞窟 3=ワープ 4=たき火 5=雨
-const int scapePad = 0, scapeWind = 1, scapeCave = 2, scapeWarp = 3, scapeFire = 4, scapeRain = 5;
+/// 音の種類：0=静かな和音 1=風 2=洞窟 3=ワープ 4=たき火 5=雨 6=シャボンの泡
+const int scapePad = 0, scapeWind = 1, scapeCave = 2, scapeWarp = 3, scapeFire = 4, scapeRain = 5, scapeBubble = 6;
 
 const int _sr = 22050; // 1秒あたりの音の数
 const double _len = 24.0; // 24秒でひと回りする
@@ -164,6 +164,8 @@ Float64List _make(int kind) {
       return _fire();
     case scapeRain:
       return _rain();
+    case scapeBubble:
+      return _bubble();
     default:
       return _pad();
   }
@@ -198,6 +200,41 @@ Float64List _fire() {
   for (var i = 0; i < _n; i++) {
     final e = math.exp(2 * x[i] * 3);
     x[i] = (e - 1) / (e + 1);
+  }
+  _normalize(x, 0.6);
+  return x;
+}
+
+/// シャボンの泡：やわらかい高めの和音に、「ぽわん」と泡がはじける音をときどき重ねる
+Float64List _bubble() {
+  final x = Float64List(_n);
+  const notes = [261.63, 329.63, 392.0, 523.25, 659.25];
+  for (var k = 0; k < notes.length; k++) {
+    final f = _q(notes[k]);
+    for (var i = 0; i < _n; i++) {
+      final t = i / _sr;
+      final env = 0.5 + 0.5 * math.sin(2 * math.pi * (1 + k % 2) * t / _len + k * 1.7);
+      x[i] += math.sin(2 * math.pi * f * t) * env / (1.5 + k * 0.5);
+    }
+  }
+  _normalize(x, 0.18);
+  final water = _noiseLoop(53, (t) => 350.0);
+  _normalize(water, 0.06);
+  for (var i = 0; i < _n; i++) {
+    x[i] += water[i];
+  }
+  final rnd = _Rng(59);
+  final len = (_sr * 0.35).round();
+  for (var k = 0; k < 46; k++) {
+    final st = (rnd.next() * _n).floor();
+    final f0 = 320 + 650 * rnd.next();
+    final amp = 0.06 + 0.16 * rnd.next() * rnd.next();
+    var ph = 0.0;
+    for (var j = 0; j < len; j++) {
+      final tt = j / _sr;
+      ph += 2 * math.pi * f0 * (1 + 0.9 * (1 - math.exp(-tt * 28))) / _sr; // ぽわん：高さがすっと上がる
+      x[(st + j) % _n] += math.sin(ph) * math.exp(-tt * 14) * math.min(1.0, tt * 600) * amp;
+    }
   }
   _normalize(x, 0.6);
   return x;

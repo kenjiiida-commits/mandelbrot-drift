@@ -1,5 +1,5 @@
 Package: mandelbrot-drift
-Version: 2.10.0
+Version: 2.12.0
 Section: graphics
 Priority: optional
 Architecture: all

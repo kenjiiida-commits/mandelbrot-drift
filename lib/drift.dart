@@ -346,12 +346,17 @@ class Drift extends ChangeNotifier {
     '銀河へのズームの先で、振り子が波を描いている',
   ];
 
-  static const List<String> bubbleNames = ['虹色の膜のトンネル', '光の中の膜', 'ねじれる膜', '大きな穴の膜'];
+  static const List<String> bubbleNames = ['虹色の膜のトンネル', '光の中の膜', 'ねじれる膜', '大きな穴の膜', '油膜の層', 'オーロラのカーテン', '雲の切れ間', '夕焼けの雲'];
+  static const List<int> _bubbleScapes = [6, 6, 6, 6, 2, 0, 1, 1];
   static const List<String> _bubbleDescs = [
     'シャボンの膜の穴を抜けると、また次の膜。どこまでも続く',
     '明るい光の中で、虹色の膜の穴を抜けていく',
     '膜が少しずつねじれながら、奥へ奥へと続く',
     '大きく破れた膜を、すいすい抜けていく',
+    '水に浮かぶ油の、こってりした虹色の膜を抜けていく',
+    '夜空にたなびく光のカーテンを、何枚もくぐり抜ける',
+    '青空の中、雲の切れ間を抜けて飛んでいく',
+    '夕日に染まった雲の間を抜けていく',
   ];
 
   static const List<String> _satisDescs = [
@@ -471,7 +476,9 @@ class Drift extends ChangeNotifier {
   void toggleTilt() => tiltOn = !tiltOn;
 
   /// 模様に合う環境音（0=静かな和音 1=風 2=洞窟 3=ワープ 4=たき火 5=雨）
-  int get scape => pattern == 29
+  int get scape => pattern == 30
+      ? _bubbleScapes[variant]
+      : pattern == 29
       ? 0
       : pattern == 27
       ? (speed == 1 ? 100 + variant : 0) // 気持ちいい世界：動きに合った音（速さを変えたときは静かな和音）
@@ -619,7 +626,7 @@ class Drift extends ChangeNotifier {
     lookY += (ty - lookY) * f;
     if (autoCycle && _pending < 0 && !(hasVariants && kHold)) {
       _cycleTime += dt;
-      if (_cycleTime > (pattern == 0 ? 56 : (pattern == 11 ? 150 : (pattern == 16 ? 120 : (pattern == 22 || pattern == 23 ? 150 : (pattern == 24 ? 540 : (pattern == 30 ? 360 : (pattern >= 25 ? 360 : 45)))))))) {
+      if (_cycleTime > (pattern == 0 ? 56 : (pattern == 11 ? 150 : (pattern == 16 ? 120 : (pattern == 22 || pattern == 23 ? 150 : (pattern == 24 ? 540 : (pattern == 30 ? 720 : (pattern >= 25 ? 360 : 45)))))))) {
         requestPattern((pattern + 1) % patternList.length);
       }
     }

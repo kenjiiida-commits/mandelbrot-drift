@@ -2914,7 +2914,8 @@ vec3 combo(vec2 p) {
   return col;
 }
 
-// ═══════ 無限のシャボン膜 4種類（uVar：0=虹色の膜のトンネル 1=光の中の膜 2=ねじれる膜 3=大きな穴の膜） ═══════
+// ═══════ 無限のシャボン膜 8種類（uVar：0=虹色の膜のトンネル 1=光の中の膜 2=ねじれる膜 3=大きな穴の膜
+//                              4=油膜の層 5=オーロラのカーテン 6=雲の切れ間 7=夕焼けの雲） ═══════
 // 奥へ奥へと並んだシャボンの膜。膜には不規則な穴があき、近づくほど広がる。穴を抜けると、また次の膜がある。
 
 // 薄膜干渉：膜の厚さ（ナノメートル）から、本物のシャボン玉と同じ虹色を出す
@@ -2931,7 +2932,83 @@ vec2 bbPath(float z) {
   return vec2(0.35 * sin(z * 0.31) + 0.15 * sin(z * 0.73 + 1.0), 0.3 * cos(z * 0.27) + 0.12 * sin(z * 0.61 + 2.0));
 }
 
+
+// ── 層を抜ける旅（uVar 4〜7）：m 0=油膜の層 1=オーロラのカーテン 2=雲の切れ間 3=夕焼けの雲 ──
+vec3 layerTrip(vec2 p, float m) {
+  float t = uTime;
+  float speed = m < 0.5 ? 0.45 : (m < 1.5 ? 0.5 : 0.6);
+  float camZ = t * speed;
+  vec2 cam = bbPath(camZ);
+  vec3 bg;
+  if (m < 0.5) bg = mix(vec3(0.0, 0.01, 0.02), vec3(0.02, 0.04, 0.06), sat01(p.y * 0.5 + 0.5));
+  else if (m < 1.5) {
+    bg = mix(vec3(0.0, 0.005, 0.02), vec3(0.01, 0.03, 0.07), sat01(p.y * 0.5 + 0.5));
+    vec2 sc = floor(p * 70.0);
+    bg += vec3(0.8) * step(0.993, hash2(sc).x) * smoothstep(0.15, 0.0, length(fract(p * 70.0) - 0.5)) * (0.5 + 0.5 * sin(t * 2.0 + hash2(sc).y * 40.0));
+  } else if (m < 2.5) bg = mix(vec3(0.55, 0.75, 0.98), vec3(0.2, 0.45, 0.9), sat01(p.y * 0.5 + 0.5));
+  else bg = mix(vec3(1.0, 0.55, 0.25), vec3(0.25, 0.2, 0.45), sat01(p.y * 0.6 + 0.55)) + vec3(1.0, 0.7, 0.3) * exp(-length(p - vec2(0.0, -0.05)) * 3.0) * 0.6;
+  vec3 acc = vec3(0.0);
+  float trans = 1.0;
+  float first = floor(camZ) + 1.0;
+  for (int k = 0; k < 8; k++) {
+    float zi = first + float(k);
+    float dz = zi - camZ;
+    if (trans < 0.02) break;
+    vec2 q = p * dz * 0.9 + cam - bbPath(zi);
+    float seed = zi * 7.31;
+    float fog = exp(-dz * 0.4);
+    float near = smoothstep(0.12, 0.7, dz);
+    float a = 0.0;
+    vec3 lit = vec3(0.0);
+    if (m < 0.5) {
+      // 油膜：こってりした虹色が、マーブル模様に流れる。黒い水の穴があく
+      float n = fbm(q * 0.8 + seed) + 0.25 * smoothstep(1.3, 0.0, length(q)) + 0.45 * smoothstep(0.7, 0.0, length(q));
+      float edge = 0.8 - 0.4 * sat01(1.0 - dz / 5.0);
+      float film = 1.0 - smoothstep(edge - 0.02, edge + 0.02, n);
+      vec2 w = q + 1.2 * vec2(fbm(q * 0.7 + t * 0.03 + seed), fbm(q * 0.7 - t * 0.025 + seed + 5.0));
+      float d = 250.0 + 900.0 * fbm(w * 0.9 + vec2(t * 0.02, 0.0));
+      vec3 c = bbFilm(d);
+      c *= 0.65 + 0.35 * smoothstep(0.3, 0.7, fbm(w * 1.5 + seed));   // 濃いところと薄いところ
+      lit = c * 1.7 * fog;
+      a = film * (0.55 + 0.25 * smoothstep(edge - 0.08, edge, n)) * (0.25 + 0.75 * fog) * near;
+    } else if (m < 1.5) {
+      // オーロラ：波打つ光のカーテン。下の縁がいちばん明るく、上へ行くほど淡く紫に。カーテンのすき間を抜ける
+      float x = q.x + 0.5 * (fbm(vec2(q.y * 0.3 + seed, t * 0.04)) - 0.5) + 0.3 * sin(q.y * 0.6 + seed + t * 0.08);
+      float band = abs(fract(x * 0.35 + hash(zi)) - 0.5) * 2.0;           // 0=カーテンの真ん中
+      float curtain = exp(-band * band * 18.0);
+      curtain *= 1.0 - smoothstep(0.7, 0.0, length(q));                   // 道の上はあいている
+      float lower = -0.9 + 0.3 * sin(x * 1.3 + seed);                      // カーテンの下の縁
+      float hgt = q.y - lower;
+      float vert = smoothstep(-0.05, 0.08, hgt) * exp(-max(hgt, 0.0) * 0.9);
+      float rays = 0.4 + 0.9 * smoothstep(0.3, 0.8, fbm(vec2(x * 7.0, t * 0.15 + seed)));
+      vec3 c = mix(vec3(0.15, 1.0, 0.5), vec3(0.65, 0.3, 1.0), smoothstep(0.3, 1.6, hgt));
+      c = mix(c, vec3(1.0, 0.35, 0.55), smoothstep(-0.05, 0.0, -hgt + 0.05) * 0.3);
+      acc += trans * c * curtain * vert * rays * 1.4 * fog * near;    // 光なので足し合わせる
+      a = curtain * vert * 0.1 * near;
+      lit = vec3(0.0);
+    } else {
+      // 雲：もこもこの雲の層。切れ間（穴）を抜けていく
+      float n = fbm(q * 0.9 + seed + vec2(t * 0.02, 0.0));
+      n += 0.25 * fbm(q * 2.5 - seed);
+      n -= 0.3 * smoothstep(1.3, 0.0, length(q)) + 0.4 * smoothstep(0.65, 0.0, length(q));
+      float edge = 0.62 + 0.15 * sat01(1.0 - dz / 5.0);
+      float dens = smoothstep(edge - 0.1, edge + 0.12, n);
+      float light = sat01(0.5 + (fbm(q * 0.9 + seed + vec2(0.05, 0.08)) - n) * 4.0);   // 上側が明るい
+      vec3 c;
+      if (m < 2.5) c = mix(vec3(0.5, 0.56, 0.7), vec3(1.05), light * light);
+      else c = mix(vec3(0.35, 0.18, 0.35), vec3(1.0, 0.7, 0.4), light);
+      vec3 farC = m < 2.5 ? vec3(0.7, 0.82, 0.98) : vec3(1.0, 0.6, 0.4);
+      lit = mix(farC, c, fog);
+      a = dens * (0.6 + 0.3 * fog) * near;
+    }
+    acc += trans * a * lit;
+    trans *= 1.0 - a;
+  }
+  return acc + trans * bg;
+}
+
 vec3 bubbleTunnel(vec2 p) {
+  if (uVar > 3.5) return layerTrip(p, uVar - 4.0);
   float t = uTime;
   float v = uVar;
   float speed = v < 2.5 ? 0.55 : 0.8;
